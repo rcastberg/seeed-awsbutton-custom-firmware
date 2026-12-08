@@ -63,8 +63,18 @@ A released image goes in `build/button/km0_km4_image2.bin` for `flash.sh install
 
 ## Flash
 
-Serial, 3.3 V logic, 115200 baud. Looking from the USB connector side, the pads from **right to left** are
-GND, TX, RX, EN.
+Serial, **3.3 V logic**, 115200 baud. The pads are on the back of the board, next to the USB connector.
+
+<img src="docs/programming-pads.jpg" alt="Programming pads: GND, TX, RX, EN from left to right" width="700">
+
+With the back facing you and USB at the top, from left to right:
+
+| Pad | Chip pin | Connect to the serial adapter |
+|---|---|---|
+| GND | | GND |
+| TX | PA7 | RX |
+| RX | PA8 | TX |
+| EN | CHIP_EN | nothing; tap to GND to reset |
 
 **Download mode:** remove all power, hold TX to GND, apply power, release TX. The console prints
 `#Flash Download Start`.
