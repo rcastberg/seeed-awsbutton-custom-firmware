@@ -127,7 +127,8 @@ void setup() {
     }
 #ifdef TEST_HANG
     logLine("TEST BUILD: hanging on purpose");
-    for (;;) delay(1000);
+    static volatile bool hang = true;  // volatile: or the compiler drops everything after this
+    while (hang) delay(1000);
 #endif
 
     Press press = readPress(cause);
