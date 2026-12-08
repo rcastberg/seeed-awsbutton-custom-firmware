@@ -38,12 +38,19 @@ mkdir -p "$out"
 rm -f "$tools/km0_km4_image2.bin"
 version=${VERSION:-$(git -C "$repo" describe --tags --dirty --always 2>/dev/null || echo dev)}
 [[ $version =~ ^[A-Za-z0-9._+-]+$ ]] || { echo "bad version string: $version" >&2; exit 1; }
-# where "Check for update" looks for releases
-update_repo=${UPDATE_REPO:-rcastberg/seeed-awsbutton-custom-firmware}
+# where "Check for update" looks for releases: UPDATE_REPO, else the GitHub repository this was cloned from
+update_repo=${UPDATE_REPO:-}
+if [ -z "$update_repo" ] && [ -e "$repo/.git" ]; then # -e: never take the remote of a surrounding repository
+    update_repo=$(git -C "$repo" remote get-url origin 2>/dev/null |
+        sed -nE 's#^(git@github\.com:|(https|ssh)://([^/@]*@)?github\.com/)([^/]+/[^/]+)/?$#\4#p' |
+        sed 's#\.git$##') || true
+fi
+update_repo=${update_repo:-rcastberg/seeed-awsbutton-custom-firmware}
 [[ $update_repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "bad UPDATE_REPO" >&2; exit 1; }
 printf '#define FIRMWARE_VERSION "%s"\n#define UPDATE_REPO "%s"\n' "$version" "$update_repo" >"$repo/$sketch/version_gen.h"
 [ -z "${TEST_HANG:-}" ] || echo '#define TEST_HANG 1' >>"$repo/$sketch/version_gen.h"
 echo "version: $version"
+echo "updates from: github.com/$update_repo"
 # --clean: arduino-cli's cache keeps stale objects after files are renamed
 arduino-cli compile --clean -b "$board" "$repo/$sketch"
 cp "$tools/km0_km4_image2.bin" "$out/"

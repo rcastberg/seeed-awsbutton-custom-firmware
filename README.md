@@ -152,6 +152,15 @@ Needs `arduino-cli` and `python3`.
 ./build.sh pin_test   # hardware test: lights, button, battery pin, sleep
 ```
 
+**Where updates come from** is fixed when the firmware is built; it is not a setting on the button. `build.sh` takes
+the GitHub repository from the clone's `origin` remote, so a fork updates from its own releases (it needs GitHub
+Actions enabled and a pushed tag to have any). Without a GitHub remote it falls back to this repository. To choose
+another:
+
+```sh
+UPDATE_REPO=owner/name ./build.sh
+```
+
 The first run installs Realtek's AmebaD 3.1.9 board package into `.arduino/`. Always build with this script, not
 the Arduino IDE: it patches the prebuilt low-power image so the button and the timer can wake the chip.
 
