@@ -64,8 +64,7 @@ What the stock firmware does, from disassembling it:
 - It converts the ADC reading with the calibration in the chip's eFuse (offset at `0x1D0`, gain at `0x1D2`). The
   Arduino core does the same, so no extra calibration is needed.
 - It looks for a per-unit calibration at flash `0x1F0000`; on the unit examined that area is blank.
-- It has a correction chosen by a date code, apparently for older production batches. This firmware ignores it, so
-  an older board may read wrong.
+- It scales the reading differently on older production batches: see below.
 - It turns the pin voltage straight into percent, and the same steps are used here:
 
 | Pin | Cell | Percent |
@@ -79,6 +78,36 @@ What the stock firmware does, from disassembling it:
 The factor of two rests on those thresholds and a single multimeter check (2.93 V read as 3.03 V), so treat the
 volts as approximate. The value is measured while Wi-Fi is on. With USB connected it reflects the charger: a board
 without a cell reads about 4.1 V.
+
+### Older production batches
+
+**This firmware does not handle them.** Only a newer unit (date code `2007`) has been tested, and everything here
+about older ones comes from reading the stock firmware.
+
+**Which one do you have?** The stock firmware keeps an identity block at flash `0x200000`. The 32-bit word at
+`0x200010` is the address of the device identifier (flash is mapped at `0x08000000`), and characters 7 to 10 of that
+text are a date code, apparently year and month. `2003` or lower means an older batch. This prints only the code from
+your stock backup:
+
+```sh
+python3 -c "d=open('stock-1.bin','rb').read(); a=int.from_bytes(d[0x200010:0x200014],'little')-0x08000000; print(d[a+6:a+10])"
+```
+
+Without a backup, look at `battery_pin_mv` with USB connected: about 2050 on a newer board, and probably about 1400
+on an older one, which would then show as 0 % and under 3 V.
+
+**What differs:** only the battery scaling, as far as the stock code shows. Where a newer board uses the pin voltage
+as it is, an older one first converts it (`pin` in mV):
+
+- normally: `v = 1650 * (pin - 5) / 1140`
+- with a per-unit calibration at flash `0x1F0000`: `v = 1650 * (pin + 325 - b) / (k - b)`. The block is the words
+  `0x00656867`, `0x67657673`, `k`, `b`, and is used only if `k` is from 1401 to 1549.
+
+The percent steps above then apply to `v`, and the cell voltage is `2 * v`, so about 2.9 times the pin voltage.
+
+Supporting these would mean applying that conversion in `button/battery.h`. This firmware leaves both flash areas
+alone, so it could pick the right one by itself. If you have an older board, please open an issue with your date code,
+`battery_pin_mv` and a multimeter reading of the cell.
 
 ## Debug log
 
