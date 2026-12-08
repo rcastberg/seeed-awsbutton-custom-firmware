@@ -8,10 +8,12 @@ const uint32_t FIRMWARE_MAX_SIZE = 0xFA000;  // second slot, up to the settings 
 
 struct Version {
     long major, minor, patch;
+    long stage;  // 0 beta, 1 release candidate, 2 final
+    long number;  // of the beta or candidate
     bool extra;  // commits or local changes after the tag
 };
 
-// "v1.2.3", optionally followed by "-..." as git describe writes it
+// "v1.2.3", "v1.2.3-beta" or "-rc.2", optionally followed by "-..." as git describe writes it
 inline bool parseVersion(const char *text, Version &v) {
     if (*text++ != 'v') return false;
     long *parts[3] = {&v.major, &v.minor, &v.patch};
@@ -22,15 +24,30 @@ inline bool parseVersion(const char *text, Version &v) {
         text = end;
         if (i < 2 && *text++ != '.') return false;
     }
+    v.stage = 2;
+    v.number = 0;
+    if (strncmp(text, "-beta", 5) == 0) {
+        v.stage = 0;
+        text += 5;
+    } else if (strncmp(text, "-rc", 3) == 0) {
+        v.stage = 1;
+        text += 3;
+    }
+    if (v.stage < 2 && *text == '.') {
+        char *end;
+        v.number = strtol(text + 1, &end, 10);
+        text = end;
+    }
     v.extra = *text == '-';
     return *text == 0 || *text == '-';
 }
 
 inline int compareVersions(const Version &a, const Version &b) {
-    if (a.major != b.major) return a.major < b.major ? -1 : 1;
-    if (a.minor != b.minor) return a.minor < b.minor ? -1 : 1;
-    if (a.patch != b.patch) return a.patch < b.patch ? -1 : 1;
-    if (a.extra != b.extra) return a.extra ? 1 : -1;
+    const long left[] = {a.major, a.minor, a.patch, a.stage, a.number, a.extra};
+    const long right[] = {b.major, b.minor, b.patch, b.stage, b.number, b.extra};
+    for (int i = 0; i < 6; i++) {
+        if (left[i] != right[i]) return left[i] < right[i] ? -1 : 1;
+    }
     return 0;
 }
 

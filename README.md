@@ -88,7 +88,7 @@ Pushing a tag builds the firmware on GitHub and publishes it with its SHA-256:
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-Tags must look like `v1.2.3`. The tag is the firmware version: it shows on the settings page, in the serial log
+Tags must look like `v1.2.3`, `v1.2.3-beta` or `v1.2.3-rc.2`; a beta counts as older than its final release. The tag is the firmware version: it shows on the settings page, in the serial log
 and on the Home Assistant device. Local builds use `git describe`.
 
 To flash a released image by serial, save it as `build/button/km0_km4_image2.bin` and run `flash.sh install button`.

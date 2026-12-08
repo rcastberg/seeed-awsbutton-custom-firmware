@@ -16,6 +16,12 @@ static void versions() {
     assert(!isDowngrade("v1.2.3", "v1.2.3-dirty"));
     assert(isDowngrade("v1.0.0", "1370599-dirty"));  // unnumbered over a release
     assert(!isDowngrade("1370599-dirty", "v0.0.1"));  // anything over a development build
+    assert(!isDowngrade("v0.9.0-beta", "v0.9.0"));  // the final release follows its betas
+    assert(isDowngrade("v0.9.0", "v0.9.0-beta"));
+    assert(!isDowngrade("v0.9.0-beta", "v0.9.0-beta.2"));
+    assert(isDowngrade("v0.9.0-rc.1", "v0.9.0-beta.3"));
+    assert(!isDowngrade("v0.9.0-beta-2-gabc", "v0.9.0-rc"));
+    assert(isDowngrade("v0.9.0-beta-2-gabc", "v0.9.0-beta"));
     Version v;
     assert(!parseVersion("v1.2", v) && !parseVersion("v1.2.3x", v) && !parseVersion("", v));
     puts("versions ok");
