@@ -76,8 +76,26 @@ With the back facing you and USB at the top, from left to right:
 | RX | PA8 | TX |
 | EN | CHIP_EN | nothing; tap to GND to reset |
 
-**Download mode:** remove all power, hold TX to GND, apply power, release TX. The console prints
-`#Flash Download Start`.
+### Programming the chip
+
+1. Wire the adapter as in the table above. Close any serial terminal before flashing.
+2. Connect the **TX pad to GND** (a wire, or a resistor of about 380 ohm).
+3. Restart the chip, either way:
+   - **Power:** remove all power (USB-C and battery), then connect it again, or
+   - **EN:** with the board powered, briefly short the **EN pad to GND**.
+4. **Disconnect TX from GND.** Keep the adapter's TX and RX wires connected.
+5. The chip is now in download mode: the console prints `#Flash Download Start`, then repeats byte `0x15`.
+6. Run the flash command below.
+7. When it has finished, restart the chip again (power or EN), with TX **not** tied to GND.
+
+If you see a normal boot log (`Flash ID:...`), TX was not low when the chip started: repeat from step 2.
+If flashing stops with an error, repeat from a full power-off. The download mode is in the chip's ROM, so a failed
+write can be retried.
+
+`python3 flash_watch.py button` can do step 6 and the logging for you: start it first, then do steps 2 to 4. It
+waits for the banner, flashes, and logs the serial output to `build/flash.log`.
+
+### Flash tool and commands
 
 The flasher is `ltchiptool` with AmebaD support from the unmerged
 [pull request #98](https://github.com/libretiny-eu/ltchiptool/pull/98) (commit `a992959`).
@@ -88,7 +106,7 @@ The flasher is `ltchiptool` with AmebaD support from the unmerged
 ltchiptool flash read realtek-ambd stock-1.bin -d /dev/ttyUSB0 -b 115200
 ```
 
-Then, in a freshly entered download mode:
+Then build, enter download mode again, and flash:
 
 ```sh
 ./flash.sh install button
