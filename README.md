@@ -3,7 +3,11 @@
 Arduino firmware that replaces the stock AWS firmware and reports button presses to Home Assistant over MQTT.
 Unofficial: not connected to Seeed Studio or AWS. It can leave your button unusable; use it at your own risk.
 
-**Hardware:** Realtek RTL8720DN, 4 MB flash.
+**Hardware:** Realtek RTL8720DN, Winbond 25Q32 (4 MB) flash, board marked `AWS 8720 v1.3`.
+
+| Component side | Back, with the programming pads |
+|---|---|
+| <img src="docs/board-front.jpg" alt="Component side of the board" width="300"> | <img src="docs/board-back.jpg" alt="Back of the board" width="300"> |
 
 ## What works
 
@@ -51,6 +55,9 @@ Pushing a tag builds the firmware on GitHub and publishes it with its SHA-256:
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
 ```
+
+Tags must look like `v1.2.3`. The tag is the firmware version: it shows on the settings page, in the serial log
+and on the Home Assistant device. Local builds use `git describe`.
 
 A released image goes in `build/button/km0_km4_image2.bin` for `flash.sh install button`.
 

@@ -1,4 +1,5 @@
 build/
+*/version_gen.h
 .arduino
 __pycache__/
 # never commit: firmware dumps hold device keys, settings files hold passwords

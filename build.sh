@@ -1,6 +1,7 @@
 #!/bin/bash
 # Compile a sketch into build/<sketch>/km0_km4_image2.bin.
 # Usage: ./build.sh [sketch]        (default: button)
+# The version stamped into the firmware is $VERSION, else taken from the git tag.
 # Needs arduino-cli, python3, and network access the first time: the Realtek board package
 # (about 700 MB) is installed into ./.arduino, or into $ARDUINO_DIR if set.
 set -euo pipefail
@@ -33,6 +34,10 @@ tools=${tools[-1]}
 out=$repo/build/$sketch
 mkdir -p "$out"
 rm -f "$tools/km0_km4_image2.bin"
+version=${VERSION:-$(git -C "$repo" describe --tags --dirty --always 2>/dev/null || echo dev)}
+[[ $version =~ ^[A-Za-z0-9._+-]+$ ]] || { echo "bad version string: $version" >&2; exit 1; }
+printf '#define FIRMWARE_VERSION "%s"\n' "$version" >"$repo/$sketch/version_gen.h"
+echo "version: $version"
 # --clean: arduino-cli's cache keeps stale objects after files are renamed
 arduino-cli compile --clean -b "$board" "$repo/$sketch"
 cp "$tools/km0_km4_image2.bin" "$out/"

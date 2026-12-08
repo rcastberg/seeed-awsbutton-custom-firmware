@@ -18,6 +18,11 @@ jobs:
       - uses: arduino/setup-arduino-cli@v2
         with:
           version: 0.33.1
+      - name: Check the tag
+        if: github.ref_type == 'tag'
+        run: |
+          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag must look like v1.2.3"; exit 1; }
+          echo "VERSION=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - name: Build
         run: ./build.sh button
       - name: Name the files

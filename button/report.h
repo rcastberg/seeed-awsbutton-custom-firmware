@@ -5,6 +5,7 @@
 #include <WiFi.h>
 
 #include "settings.h"
+#include "version.h"
 
 static String jsonEscape(const char *in) {
     String out;
@@ -48,7 +49,7 @@ inline bool sendReport(const Settings &s, const char *press, const char *wake, u
     if (press) ok &= publishText(mqtt, actionTopic, press, false);
 
     String device = String("\"device\":{\"identifiers\":[\"") + id + "\"],\"name\":\"" + jsonEscape(s.deviceName) +
-                    "\",\"manufacturer\":\"Seeed Studio\",\"model\":\"IoT Button for AWS\"}";
+                    "\",\"manufacturer\":\"Seeed Studio\",\"model\":\"IoT Button for AWS\",\"sw_version\":\"" + firmwareVersion + "\"}";
 
     const char *presses[][2] = {{"single", "button_short_press"},
                                 {"double", "button_double_press"},

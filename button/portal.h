@@ -2,6 +2,7 @@
 //  - setup access point: DNS answers every name with our address. Open until a password is set, then WPA2.
 //  - on the LAN: at the button's own address, behind that password (any user name).
 #pragma once
+#include "version.h"
 #include <WiFi.h>
 #include <wifi_drv.h>
 
@@ -430,7 +431,7 @@ static void scanForNames() {
 // Serves until a restart is asked for, or nothing happens for PORTAL_IDLE_MS (returns).
 static void servePages(Settings &s, const IPAddress &ip) {
     macText = macString();
-    statusText = String("Firmware ") + __DATE__ + " " + __TIME__ + "<br>MAC address: " + macText +
+    statusText = String("Firmware ") + firmwareVersion + ", built " + __DATE__ + " " + __TIME__ + "<br>MAC address: " + macText +
                  "<br>Battery pin: " + String((unsigned long)batteryPinMillivolts()) + " mV";
     unsigned long lastActivity = millis();
     while (millis() - lastActivity < PORTAL_IDLE_MS) {

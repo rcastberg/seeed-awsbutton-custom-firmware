@@ -4,6 +4,7 @@
 // Press: single, double (second press within 0.6 s) or long (1 to 7 s). Hold 7 to 20 s: settings page.
 // Hold 20 to 30 s: factory reset.
 
+#include "version.h"
 #include <PowerSave.h>
 #include <WiFi.h>
 
@@ -107,7 +108,7 @@ void setup() {
     hwBegin();
 
     const char *names[] = {"power on", "button", "timer"};
-    printf("\r\n=== button, built " __DATE__ " " __TIME__ ", woke by: %s ===\r\n", names[cause]);
+    printf("\r\n=== button %s, built " __DATE__ " " __TIME__ ", woke by: %s ===\r\n", firmwareVersion, names[cause]);
 
     Press press = readPress(cause);
     const char *pressNames[] = {NULL, "single", "double", "long", NULL, NULL};
