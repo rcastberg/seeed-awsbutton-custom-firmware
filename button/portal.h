@@ -574,7 +574,7 @@ static void servePages(Settings &s, const IPAddress &ip) {
             logLine("restarting\r\n");
             if (lanMode && (s.flags & FLAG_DEBUG_LOG)) publishLog(s);
             delay(1500);
-            sys_reset();
+            restart();
         }
     }
     logLine("settings page idle, giving up\r\n");

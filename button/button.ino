@@ -120,7 +120,7 @@ void setup() {
         if (revertSlot(slot)) {
             saveFailedLog();
             delay(500);
-            sys_reset();
+            restart();
         }
         logLine("no previous copy to go back to");
         confirmSlot(slot);
@@ -139,7 +139,7 @@ void setup() {
         logLine("factory reset by button\r\n");
         settingsErase();
         delay(500);
-        sys_reset();
+        restart();
     }
 
     Settings settings;

@@ -10,6 +10,12 @@ extern "C" {
 
 static volatile unsigned long guardDeadline = 0;
 
+// sys_reset() only arms a short watchdog and returns, so wait here for it to bite
+__attribute__((noreturn)) inline void restart() {
+    sys_reset();
+    for (;;) delay(10);
+}
+
 inline void alive(unsigned long seconds) {
     guardDeadline = millis() + seconds * 1000UL;
 }
@@ -18,7 +24,7 @@ static void guardTask(void *) {
     for (;;) {
         if ((long)(millis() - guardDeadline) >= 0) {
             printf("guard: no progress, restarting\r\n");
-            sys_reset();
+            restart();
         }
         wdt_reset();
         vTaskDelay(1000 / portTICK_PERIOD_MS);
