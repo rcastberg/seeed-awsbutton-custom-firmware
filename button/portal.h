@@ -122,7 +122,13 @@ static void sendPage(WiFiClient &client, const String &content) {
                     "<meta name=viewport content='width=device-width,initial-scale=1'><title>Button setup</title>"
                     "<style>body{font-family:sans-serif;max-width:26em;margin:2em auto;padding:0 1em}"
                     "input{display:block;width:100%;box-sizing:border-box;font-size:1em;padding:.5em;margin:.2em 0 1em}"
-                    "h3{margin-bottom:.5em}small{color:#666}.s{-webkit-text-security:disc}</style></head><body><h2>Button setup</h2>");
+                    "h3{margin-bottom:.5em}small{color:#666}.s{-webkit-text-security:disc}"
+                    ".w{width:2em;height:2em;margin:1em auto;border:.3em solid #ccc;border-top-color:#333;"
+                    "border-radius:50%;animation:r 1s linear infinite}@keyframes r{to{transform:rotate(360deg)}}</style>"
+                    // spinner under a form while the button is busy answering it
+                    "<script>function busy(f,t){f.querySelector('[type=submit]').disabled=true;"
+                    "f.insertAdjacentHTML('afterend','<div class=w></div><p>'+t+'</p>')}</script>"
+                    "</head><body><h2>Button setup</h2>");
     page += content;
     page += F("</body></html>");
     client.print("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n"
@@ -244,15 +250,16 @@ static String formPage(const Settings &s, const char *message) {
     if (s.adminPassword[0]) {
         c += F("<h3>Firmware</h3>");
         if (lanMode) {
-            c += F("<form method=post action=/check><input type=submit value='Check GitHub for update'></form>");
+            c += F("<form method=post action=/check onsubmit=\"busy(this,'Asking GitHub...')\"><input type=submit value='Check GitHub for update'></form>");
         }
         c += F("<label>Install from a file</label><input type=file id=fw accept=.bin>"
                "<label><input type=checkbox id=force style='display:inline;width:auto'> Force, even if older</label>"
                "<button type=button onclick=\"var f=document.getElementById('fw').files[0],o=document.getElementById('up');"
-               "if(!f){o.textContent='Choose a file first.';return}o.textContent='Uploading, do not remove power...';"
+               "if(!f){o.textContent='Choose a file first.';return}var b=this;b.disabled=true;"
+               "o.innerHTML='<div class=w></div>Installing, do not remove power...';"
                "fetch('/update'+(document.getElementById('force').checked?'?force=yes':''),{method:'POST',body:f})"
-               ".then(function(r){return r.text()}).then(function(t){o.textContent=t})"
-               ".catch(function(){o.textContent='Connection lost.'})\">Upload and install</button><p id=up></p>");
+               ".then(function(r){return r.text()}).then(function(t){o.textContent=t;b.disabled=false})"
+               ".catch(function(){o.textContent='Connection lost.';b.disabled=false})\">Upload and install</button><p id=up></p>");
     }
     c += F(
            "<form method=post action=/reset><label><input type=checkbox name=sure value=yes required "
@@ -390,7 +397,7 @@ static String updatePage(const String &latest) {
     } else if (older) {
         c += F("<p>The installed version is newer than the latest release.</p>");
     }
-    c += "<form method=post action=/install><input type=hidden name=tag value='" + htmlEscape(latest.c_str()) + "'>";
+    c += "<form method=post action=/install onsubmit=\"busy(this,'Installing, do not remove power...')\"><input type=hidden name=tag value='" + htmlEscape(latest.c_str()) + "'>";
     if (older) c += F("<label><input type=checkbox name=force value=yes required style='display:inline;width:auto'> Force the older version</label>");
     c += F("<input type=submit value='Install'></form><small>Takes about a minute. Do not remove power.</small>"
            "<p><a href=/>Back</a></p>");
