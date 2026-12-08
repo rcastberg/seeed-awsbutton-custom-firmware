@@ -3,6 +3,7 @@
 #pragma once
 #include <WiFi.h>
 
+#include "battery.h"
 #include "log.h"
 #include "mqtt.h"
 #include "settings.h"
@@ -45,7 +46,7 @@ inline bool publishLog(const Settings &s) {
 
 // press: "single", "double", "long" or NULL for a plain report. confirmed() runs as soon as the broker has the
 // press (or, without one, the state), so the light does not wait for the rest. true when all was acknowledged.
-inline bool sendReport(const Settings &s, const char *press, const char *wake, uint32_t batteryMv,
+inline bool sendReport(const Settings &s, const char *press, const char *wake, uint32_t pinMv,
                        void (*confirmed)()) {
     uint8_t mac[6];
     WiFi.macAddress(mac);
@@ -95,10 +96,12 @@ inline bool sendReport(const Settings &s, const char *press, const char *wake, u
 
     // key, name, extra JSON
     const char *sensors[][3] = {
+        {"battery", "Battery", "\"unit_of_measurement\":\"%\",\"device_class\":\"battery\","},
+        {"battery_mv", "Battery voltage", "\"unit_of_measurement\":\"mV\",\"device_class\":\"voltage\","},
         {"battery_pin_mv", "Battery pin voltage", "\"unit_of_measurement\":\"mV\",\"device_class\":\"voltage\","},
         {"rssi", "Wi-Fi signal", "\"unit_of_measurement\":\"dBm\",\"device_class\":\"signal_strength\","},
         {"wake", "Last wake", ""}};
-    for (int i = 0; i < 3; i++) {
+    for (unsigned i = 0; i < sizeof(sensors) / sizeof(sensors[0]); i++) {
         ok &= publishText(m, String("homeassistant/sensor/") + id + "/" + sensors[i][0] + "/config",
                           String("{\"name\":\"") + sensors[i][1] + "\",\"unique_id\":\"" + id + "_" + sensors[i][0] +
                               "\",\"state_topic\":\"" + stateTopic + "\",\"value_template\":\"{{ value_json." +
@@ -108,7 +111,9 @@ inline bool sendReport(const Settings &s, const char *press, const char *wake, u
     }
 
     bool stateSent = publishText(m, stateTopic,
-                                 String("{\"battery_pin_mv\":") + String((unsigned long)batteryMv) + ",\"rssi\":" +
+                                 String("{\"battery\":") + String(batteryPercent(pinMv)) + ",\"battery_mv\":" +
+                                     String((unsigned long)batteryMillivolts(pinMv)) + ",\"battery_pin_mv\":" +
+                                     String((unsigned long)pinMv) + ",\"rssi\":" +
                                      String((long)WiFi.RSSI()) + ",\"wake\":\"" + wake + "\"}",
                                  true);
     if (stateSent && !press && confirmed) confirmed();

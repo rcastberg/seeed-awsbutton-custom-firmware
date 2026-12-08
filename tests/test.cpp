@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "../button/battery.h"
 #include "../button/fwinfo.h"
 #include "../button/mqtt.h"
 
@@ -25,6 +26,15 @@ static void versions() {
     Version v;
     assert(!parseVersion("v1.2", v) && !parseVersion("v1.2.3x", v) && !parseVersion("", v));
     puts("versions ok");
+}
+
+static void battery() {
+    assert(batteryMillivolts(1516) == 3032);
+    assert(batteryPercent(0) == 0 && batteryPercent(1750) == 0 && batteryPercent(1751) == 5);
+    assert(batteryPercent(1800) == 5 && batteryPercent(1801) == 10 && batteryPercent(1840) == 10);
+    assert(batteryPercent(1844) == 10 && batteryPercent(1845) == 15 && batteryPercent(1930) == 55);
+    assert(batteryPercent(2014) == 95 && batteryPercent(2015) == 100 && batteryPercent(2100) == 100);
+    puts("battery ok");
 }
 
 static void image(const char *path) {
@@ -70,6 +80,7 @@ int main(int argc, char **argv) {
     assert(argc == 3);
     setvbuf(stdout, NULL, _IONBF, 0);
     versions();
+    battery();
     image(argv[1]);
     mqtt((uint16_t)atoi(argv[2]));
     return 0;

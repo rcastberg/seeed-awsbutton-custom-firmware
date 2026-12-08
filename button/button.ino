@@ -177,9 +177,10 @@ void setup() {
         IPAddress ip = WiFi.localIP();
         logLine("connected: %d.%d.%d.%d, signal %ld dBm, MAC %s\r\n", ip[0], ip[1], ip[2], ip[3], (long)WiFi.RSSI(),
                macString().c_str());
-        uint32_t batteryMv = batteryPinMillivolts();
-        logLine("battery pin: %lu mV\r\n", (unsigned long)batteryMv);
-        sent = sendReport(settings, pressNames[press], names[cause], batteryMv, showSent);
+        uint32_t pinMv = batteryPinMillivolts();
+        logLine("battery: %lu mV, %d %% (pin %lu mV)\r\n", (unsigned long)batteryMillivolts(pinMv),
+                batteryPercent(pinMv), (unsigned long)pinMv);
+        sent = sendReport(settings, pressNames[press], names[cause], pinMv, showSent);
         logLine("report %s\r\n", sent ? "SENT" : "FAILED");
         if (sent && slot) confirmSlot(slot);
     } else {

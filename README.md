@@ -14,14 +14,19 @@ Unofficial: not connected to Seeed Studio or AWS. It can leave your button unusa
 - Setup network with a captive page on first boot; you choose a button password there
 - Single, double and long press as Home Assistant device triggers (MQTT discovery), acknowledged by the broker
 - Deep sleep, woken by the button or a report timer (1 to 1440 minutes; tested at 60)
+- Battery percentage and voltage, signal strength and wake reason as Home Assistant sensors
 - Settings page on your network, with download and upload of the settings as YAML
 - **Optimize channel choice** (try the last Wi-Fi channel first) and an optional fixed IP address
 - Firmware update from a file or from the latest GitHub release
 - Factory reset by holding the button
 - Optional debug log over MQTT
 
-**Not yet tested on hardware:** the channel option, fixed address, acknowledged publish and both ways of updating.
-Not done: battery voltage calibration, sleep current measurement.
+**Tried on hardware** (`v0.9.0-beta.2`): serial flash keeping the settings, deep sleep and both wake sources,
+acknowledged publish, debug log, update from a GitHub release and from a file, and automatic rollback. With the
+channel option, joining Wi-Fi took 2 s instead of 6 s.
+
+**Not yet tested:** fixed address, `flash.sh restore`, timer intervals over 60 minutes. Sleep current has not been
+measured.
 
 ## Using the button
 
@@ -48,6 +53,32 @@ On first boot, join the open `AWSButton-xxxx` network. Later the settings page a
 
 A fixed address applies to reports only: the settings page always uses DHCP, so a mistyped address cannot lock
 you out.
+
+## Battery
+
+The sense pin (PB2, enabled by PA25) sees half the cell voltage. The firmware reports `battery` (percent),
+`battery_mv` and the raw `battery_pin_mv` on `awsbutton/<id>/state`.
+
+What the stock firmware does, from disassembling it:
+
+- It converts the ADC reading with the calibration in the chip's eFuse (offset at `0x1D0`, gain at `0x1D2`). The
+  Arduino core does the same, so no extra calibration is needed.
+- It looks for a per-unit calibration at flash `0x1F0000`; on the unit examined that area is blank.
+- It has a correction chosen by a date code, apparently for older production batches. This firmware ignores it, so
+  an older board may read wrong.
+- It turns the pin voltage straight into percent, and the same steps are used here:
+
+| Pin | Cell | Percent |
+|---|---|---|
+| up to 1750 mV | up to 3.50 V | 0 |
+| to 1800 mV | to 3.60 V | 5 |
+| to 1840 mV | to 3.68 V | 10 |
+| above | above | +5 for every 10 mV at the pin |
+| 2015 mV and up | 4.03 V and up | 100 |
+
+The factor of two rests on those thresholds and a single multimeter check (2.93 V read as 3.03 V), so treat the
+volts as approximate. The value is measured while Wi-Fi is on. With USB connected it reflects the charger: a board
+without a cell reads about 4.1 V.
 
 ## Debug log
 
@@ -80,7 +111,8 @@ restarts it if it hangs. Two limits: a network or broker outage right after an u
 and a firmware that dies before the check at the top of `setup()` still needs the serial cable.
 
 To try it, build a deliberately hanging image with `TEST_HANG=1 ./build.sh`, upload `build/broken/` from the
-settings page with force ticked, and wait a few minutes.
+settings page with force ticked, and wait a few minutes. On hardware it was back on the previous firmware after
+about three minutes.
 
 ## Build
 
@@ -175,6 +207,15 @@ Set `STOCK`, `LTCHIPTOOL` or `PORT` if yours are elsewhere. `install` keeps the 
 | PA13 | D11 | Blue LED |
 | PA25 | D7 | Battery measurement enable |
 | PB2 | D5 | Battery voltage (ADC) |
+
+## Notes for developers
+
+- The stock bootloader starts slot 2 (`0x206000`) if its image signature is valid, otherwise slot 1 (`0x6000`).
+- `sys_reset()` only arms a 50 ms watchdog and returns. Use `restart()` from `guard.h`.
+- The hardware watchdog allows at most 8 s.
+- `WiFiServer.available()`, `WiFiClient.available()` and `WiFiUDP.parsePacket()` block.
+- `INPUT` enables a pull-down.
+- Static RAM is tight; allocate large buffers only while needed.
 
 ## License
 

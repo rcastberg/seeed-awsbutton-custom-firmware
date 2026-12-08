@@ -50,7 +50,7 @@ inline bool buttonPressed() {
     return digitalRead(PIN_BUTTON) == LOW;
 }
 
-// Millivolts at the ADC pin. The divider ratio is not calibrated yet.
+// Millivolts at the ADC pin; battery.h turns that into the cell voltage.
 inline uint32_t batteryPinMillivolts() {
     digitalWrite(PIN_BATT_ENABLE, HIGH);
     delay(20);

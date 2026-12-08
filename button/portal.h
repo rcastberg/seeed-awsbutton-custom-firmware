@@ -5,6 +5,7 @@
 #include <WiFi.h>
 #include <wifi_drv.h>
 
+#include "battery.h"
 #include "log.h"
 #include "github.h"
 #include "guard.h"
@@ -562,8 +563,9 @@ static void scanForNames() {
 // Serves until a restart is asked for, or nothing happens for PORTAL_IDLE_MS (returns).
 static void servePages(Settings &s, const IPAddress &ip) {
     macText = macString();
+    uint32_t pinMv = batteryPinMillivolts();
     statusText = String("Firmware ") + firmwareVersion + ", built " + __DATE__ + " " + __TIME__ + ", slot " + (runningSlot() == SLOT2 ? "2" : "1") + "<br>MAC address: " + macText +
-                 "<br>Battery pin: " + String((unsigned long)batteryPinMillivolts()) + " mV";
+                 "<br>Battery: " + String((unsigned long)batteryMillivolts(pinMv)) + " mV, " + String(batteryPercent(pinMv)) + " %";
     unsigned long lastActivity = millis();
     while (millis() - lastActivity < PORTAL_IDLE_MS) {
         alive(120);
