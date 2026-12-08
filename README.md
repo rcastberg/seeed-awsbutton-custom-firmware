@@ -1,0 +1,82 @@
+# Custom firmware for the Seeed Studio IoT Button for AWS
+
+Arduino firmware that replaces the stock AWS firmware and reports button presses to Home Assistant over MQTT.
+Unofficial: not connected to Seeed Studio or AWS. It can leave your button unusable; use it at your own risk.
+
+**Hardware:** Realtek RTL8720DN, 4 MB flash.
+
+## What works
+
+- Setup network with a captive page on first boot; you choose a button password there
+- Single, double and long press as Home Assistant device triggers (MQTT discovery)
+- Deep sleep, woken by the button or a report timer (1 to 1440 minutes; tested at 60)
+- Settings page on your network, with download and upload of the settings as YAML
+- Factory reset by holding the button
+
+Not done yet: over-the-air updates, battery voltage calibration, sleep current measurement. Press to sent takes
+about 7 seconds.
+
+## Using the button
+
+| Action | Result |
+|---|---|
+| Press | single |
+| Two presses within 0.6 s | double |
+| Hold 1 to 7 s | long |
+| Hold 7 to 20 s (light turns blue) | settings page |
+| Hold 20 to 30 s (light turns red) | factory reset |
+
+After a press the light is white while connecting, then green (sent) or red (failed). Green means the messages
+were written to the broker connection; the broker does not acknowledge them.
+
+On first boot, join the open `AWSButton-xxxx` network. Later the settings page asks for the button password
+(any user name). It is plain HTTP, and settings are stored unencrypted in flash.
+
+## Build
+
+Needs `arduino-cli` and `python3`.
+
+```sh
+./build.sh            # builds the button sketch into build/button/
+./build.sh pin_test   # hardware test: lights, button, battery pin, sleep
+```
+
+The first run installs Realtek's AmebaD 3.1.9 board package into `.arduino/`. Always build with this script, not
+the Arduino IDE: it patches the prebuilt low-power image so the button and the timer can wake the chip.
+
+## Flash
+
+Serial, 3.3 V logic, 115200 baud. Looking from the USB connector side, the pads from **right to left** are
+GND, TX, RX, EN.
+
+**Download mode:** remove all power, hold TX to GND, apply power, release TX. The console prints
+`#Flash Download Start`.
+
+The flasher is `ltchiptool` with AmebaD support from the unmerged
+[pull request #98](https://github.com/libretiny-eu/ltchiptool/pull/98) (commit `a992959`).
+
+**Back up the stock firmware first** and keep the file private: it holds your button's AWS private key.
+
+```sh
+ltchiptool flash read realtek-ambd stock-1.bin -d /dev/ttyUSB0 -b 115200
+```
+
+Then, in a freshly entered download mode:
+
+```sh
+./flash.sh install button
+./flash.sh restore        # back to stock (untested)
+```
+
+Set `STOCK`, `LTCHIPTOOL` or `PORT` if yours are elsewhere. `install` keeps the stock bootloaders.
+
+## Pins
+
+| Chip pin | Arduino pin (BW16) | Use |
+|---|---|---|
+| PA14 | D10 | Button, active low, wake |
+| PA26 / PA15 | D8 / D9 | RGB LED data / clock (APA102 style) |
+| PA12 | D12 | RGB LED power |
+| PA13 | D11 | Blue LED |
+| PA25 | D7 | Battery measurement enable |
+| PB2 | D5 | Battery voltage (ADC) |

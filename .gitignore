@@ -1,0 +1,7 @@
+build/
+.arduino
+__pycache__/
+# never commit: firmware dumps hold device keys, settings files hold passwords
+*.bin
+*.log
+*settings*.yaml
