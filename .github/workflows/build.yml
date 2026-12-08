@@ -1,0 +1,37 @@
+# A tag like v0.1.0 builds the firmware and publishes it as a release.
+# A manual run only builds, and keeps the image as a workflow artifact.
+name: build
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write # to create the release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: 0.33.1
+      - name: Build
+        run: ./build.sh button
+      - name: Name the files
+        run: |
+          mkdir dist
+          name=awsbutton-$(echo "$GITHUB_REF_NAME" | tr / -).bin
+          cp build/button/km0_km4_image2.bin "dist/$name"
+          cd dist && sha256sum "$name" > "$name.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: dist/
+      - name: Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes

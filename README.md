@@ -44,6 +44,16 @@ Needs `arduino-cli` and `python3`.
 The first run installs Realtek's AmebaD 3.1.9 board package into `.arduino/`. Always build with this script, not
 the Arduino IDE: it patches the prebuilt low-power image so the button and the timer can wake the chip.
 
+## Releases
+
+Pushing a tag builds the firmware on GitHub and publishes it with its SHA-256:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+A released image goes in `build/button/km0_km4_image2.bin` for `flash.sh install button`.
+
 ## Flash
 
 Serial, 3.3 V logic, 115200 baud. Looking from the USB connector side, the pads from **right to left** are
@@ -80,3 +90,8 @@ Set `STOCK`, `LTCHIPTOOL` or `PORT` if yours are elsewhere. `install` keeps the 
 | PA13 | D11 | Blue LED |
 | PA25 | D7 | Battery measurement enable |
 | PB2 | D5 | Battery voltage (ADC) |
+
+## License
+
+[MIT](LICENSE) for the code in this repository. Built images also contain Realtek's board package, including
+prebuilt binaries, which keeps its own terms.
