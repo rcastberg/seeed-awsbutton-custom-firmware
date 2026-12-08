@@ -115,7 +115,7 @@ To flash a released image by serial, save it as `build/button/km0_km4_image2.bin
 
 Serial, **3.3 V logic**, 115200 baud. The pads are on the back of the board, next to the USB connector.
 
-<img src="docs/programming-pads.jpg" alt="Programming pads: GND, TX, RX, EN from left to right" width="700">
+<img src="docs/programming-pads.jpg" alt="Programming pads: GND, TX, RX, EN from left to right" width="500">
 
 With the back facing you and USB at the top, from left to right:
 
