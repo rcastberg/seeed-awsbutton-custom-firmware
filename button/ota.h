@@ -14,26 +14,11 @@ extern "C" {
 
 #include "log.h"
 #include "fwinfo.h"
+#include "guard.h"
 #include "hw.h"
 #include "version.h"
 
-const uint32_t SLOT1 = 0x006000;
-const uint32_t SLOT2 = 0x206000;
-
 static flash_t otaFlash;
-
-// 0 when it cannot be told for certain, and then nothing gets written
-inline uint32_t runningSlot() {
-    RSIP_REG_TypeDef *rsip = (RSIP_REG_TypeDef *)RSIP_REG_BASE;
-    uint32_t control = rsip->FLASH_MMU[0].MMU_ENTRYx_CTRL;
-    if (!(control & MMU_BIT_ENTRY_VALID)) return 0;
-    uint32_t start = rsip->FLASH_MMU[0].MMU_ENTRYx_STRADDR;
-    uint32_t offset = rsip->FLASH_MMU[0].MMU_ENTRYx_OFFSET;
-    uint32_t physical = (control & MMU_BIT_ENTRY_OFFSET_MINUS) ? start - offset : start + offset;
-    if (physical == 0x08000000 + SLOT1) return SLOT1;
-    if (physical == 0x08000000 + SLOT2) return SLOT2;
-    return 0;
-}
 
 static void flashRead(uint32_t address, uint8_t *data, uint32_t length) {
     device_mutex_lock(RT_DEV_LOCK_FLASH);
@@ -51,6 +36,21 @@ static void flashErase(uint32_t address) {
     device_mutex_lock(RT_DEV_LOCK_FLASH);
     flash_erase_sector(&otaFlash, address);
     device_mutex_unlock(RT_DEV_LOCK_FLASH);
+}
+
+#include "slots.h"
+
+// 0 when it cannot be told for certain, and then nothing gets written
+inline uint32_t runningSlot() {
+    RSIP_REG_TypeDef *rsip = (RSIP_REG_TypeDef *)RSIP_REG_BASE;
+    uint32_t control = rsip->FLASH_MMU[0].MMU_ENTRYx_CTRL;
+    if (!(control & MMU_BIT_ENTRY_VALID)) return 0;
+    uint32_t start = rsip->FLASH_MMU[0].MMU_ENTRYx_STRADDR;
+    uint32_t offset = rsip->FLASH_MMU[0].MMU_ENTRYx_OFFSET;
+    uint32_t physical = (control & MMU_BIT_ENTRY_OFFSET_MINUS) ? start - offset : start + offset;
+    if (physical == 0x08000000 + SLOT1) return SLOT1;
+    if (physical == 0x08000000 + SLOT2) return SLOT2;
+    return 0;
 }
 
 static String hexString(const uint8_t *data, int length) {
@@ -71,7 +71,11 @@ public:
     const char *begin(uint32_t size) {
         uint32_t running = runningSlot();
         if (!running) return "Cannot tell which copy is running; use the serial cable.";
+        // a copy that can take an update works; its fallback is about to be overwritten
+        confirmSlot(running);
         if (size < 100000 || size > FIRMWARE_MAX_SIZE) return "That is not a firmware image: wrong size.";
+        if (!sector) sector = (uint8_t *)malloc(SECTOR);
+        if (!sector) return "Not enough memory.";
         target = running == SLOT1 ? SLOT2 : SLOT1;
         total = size;
         received = 0;
@@ -93,14 +97,14 @@ public:
         scan.feed(data, length);
         mbedtls_sha256_update(&sha, data, length);
         while (length) {
-            uint32_t take = sizeof(sector) - fill;
+            uint32_t take = SECTOR - fill;
             if (take > length) take = length;
             memcpy(sector + fill, data, take);
             fill += take;
             data += take;
             length -= take;
             received += take;
-            if (fill == sizeof(sector) || received == total) flush();
+            if (fill == SECTOR || received == total) flush();
         }
         return NULL;
     }
@@ -123,7 +127,7 @@ public:
         mbedtls_sha256_starts(&sha, 0);
         mbedtls_sha256_update(&sha, header, sizeof(header));
         for (uint32_t at = sizeof(header); at < total;) {
-            uint32_t take = total - at > sizeof(sector) ? sizeof(sector) : total - at;
+            uint32_t take = total - at > SECTOR ? SECTOR : total - at;
             flashRead(target + at, sector, take);
             mbedtls_sha256_update(&sha, sector, take);
             at += take;
@@ -131,15 +135,7 @@ public:
         mbedtls_sha256_finish(&sha, check);
         if (memcmp(digest, check, 32) != 0) return "Writing to flash failed (read-back differs).";
 
-        flashWrite(target, header, sizeof(header));
-        uint8_t readBack[sizeof(header)];
-        flashRead(target, readBack, sizeof(readBack));
-        if (memcmp(readBack, header, sizeof(header)) != 0) return "Could not mark the new image as bootable.";
-        if (target == SLOT1) {
-            // slot 2 wins at boot, so take its signature away (clearing bits needs no erase)
-            const uint8_t zeros[sizeof(header)] = {0};
-            flashWrite(SLOT2, zeros, sizeof(zeros));
-        }
+        if (!activateSlot(target)) return "Could not mark the new image as bootable.";
         logLine("update: installed %s\r\n", scan.version);
         return NULL;
     }
@@ -147,11 +143,13 @@ public:
 private:
     uint32_t target, total, received, fill;
     uint8_t header[8];
-    uint8_t sector[4096];
+    static const uint32_t SECTOR = 4096;
+    uint8_t *sector = NULL;  // allocated on the first update: static RAM is tight
     ImageScan scan;
     mbedtls_sha256_context sha;
 
     void flush() {
+        alive(60);
         uint32_t at = received - fill;
         if (at == 0) {
             memcpy(header, sector, sizeof(header));

@@ -32,6 +32,8 @@ fi
 tools=("$dir"/data/packages/realtek/tools/ameba_d_tools/*)
 tools=${tools[-1]}
 out=$repo/build/$sketch
+# TEST_HANG=1: a deliberately broken button build, for trying the automatic rollback
+[ -z "${TEST_HANG:-}" ] || { out=$repo/build/broken; VERSION=broken-test; }
 mkdir -p "$out"
 rm -f "$tools/km0_km4_image2.bin"
 version=${VERSION:-$(git -C "$repo" describe --tags --dirty --always 2>/dev/null || echo dev)}
@@ -40,6 +42,7 @@ version=${VERSION:-$(git -C "$repo" describe --tags --dirty --always 2>/dev/null
 update_repo=${UPDATE_REPO:-rcastberg/seeed-awsbutton-custom-firmware}
 [[ $update_repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "bad UPDATE_REPO" >&2; exit 1; }
 printf '#define FIRMWARE_VERSION "%s"\n#define UPDATE_REPO "%s"\n' "$version" "$update_repo" >"$repo/$sketch/version_gen.h"
+[ -z "${TEST_HANG:-}" ] || echo '#define TEST_HANG 1' >>"$repo/$sketch/version_gen.h"
 echo "version: $version"
 # --clean: arduino-cli's cache keeps stale objects after files are renamed
 arduino-cli compile --clean -b "$board" "$repo/$sketch"

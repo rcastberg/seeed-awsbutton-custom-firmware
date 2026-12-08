@@ -9,6 +9,7 @@
 #include <PowerSave.h>
 #include <WiFi.h>
 
+#include "guard.h"
 #include "hw.h"
 #include "portal.h"
 #include "report.h"
@@ -38,6 +39,7 @@ static WakeCause readWakeCause() {
 static unsigned long holdTime() {
     unsigned long start = millis();
     int stage = 0;
+    alive(60);
     while (buttonPressed() && millis() - start < STUCK_HOLD_MS) {
         if (stage == 0 && millis() - start >= SETUP_HOLD_MS) {
             rgb(0, 0, 255);  // settings
@@ -87,6 +89,7 @@ static void deepSleep(uint32_t minutes) {
         logLine("deep sleep: button only\r\n");
     }
     delay(100);
+    guardStop();
     // this call also makes the build bundle the PA14 low-power image
     PowerSave.AON_WAKEPIN_WAKEUP_PA14();
     PowerSave.AONTimerDuration(minutes * 60UL * 1000UL);
@@ -108,6 +111,24 @@ void setup() {
     const char *names[] = {"power on", "button", "timer"};
     logLine("\r\n=== button %s, built " __DATE__ " " __TIME__ ", slot %d, woke by: %s ===\r\n", firmwareVersion,
            runningSlot() == SLOT2 ? 2 : runningSlot() == SLOT1 ? 1 : 0, names[cause]);
+
+    // before anything that could crash: has a freshly installed copy used up its chances?
+    guardStart();
+    uint32_t slot = runningSlot();
+    if (slot && countBoot(slot)) {
+        logLine("version %s did not work: going back to the previous one", firmwareVersion);
+        if (revertSlot(slot)) {
+            saveFailedLog();
+            delay(500);
+            sys_reset();
+        }
+        logLine("no previous copy to go back to");
+        confirmSlot(slot);
+    }
+#ifdef TEST_HANG
+    logLine("TEST BUILD: hanging on purpose");
+    for (;;) delay(1000);
+#endif
 
     Press press = readPress(cause);
     const char *pressNames[] = {NULL, "single", "double", "long", NULL, NULL};
@@ -133,6 +154,7 @@ void setup() {
 
     if (press == PRESS_SETUP) {
         // on the LAN if the stored Wi-Fi works, otherwise the setup access point
+        alive(90);
         scanForNames();
         rgb(255, 255, 255);
         if (joinWifi(settings, false)) {
@@ -146,6 +168,7 @@ void setup() {
 
     // a heartbeat stays dark, a press gives feedback
     showLights = cause != WAKE_TIMER;
+    alive(90);
     if (showLights) rgb(255, 255, 255);
 
     bool sent = false;
@@ -157,6 +180,7 @@ void setup() {
         logLine("battery pin: %lu mV\r\n", (unsigned long)batteryMv);
         sent = sendReport(settings, pressNames[press], names[cause], batteryMv, showSent);
         logLine("report %s\r\n", sent ? "SENT" : "FAILED");
+        if (sent && slot) confirmSlot(slot);
     } else {
         logLine("could not join Wi-Fi (MAC %s). Hold the button 7 s for setup.\r\n", macString().c_str());
     }

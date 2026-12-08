@@ -7,6 +7,7 @@
 
 #include "log.h"
 #include "github.h"
+#include "guard.h"
 #include "hw.h"
 #include "net.h"
 #include "ota.h"
@@ -532,6 +533,8 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
         } else if (head.startsWith("GET / ")) {
             lastActivity = millis();
             sendPage(client, formPage(s, NULL));
+            // the page works, so a fix could be uploaded: no need to fall back
+            if (s.adminPassword[0] && runningSlot()) confirmSlot(runningSlot());
         } else {
             // captive portal probes and everything else
             client.print("HTTP/1.1 302 Found\r\nLocation: http://");
@@ -563,6 +566,7 @@ static void servePages(Settings &s, const IPAddress &ip) {
                  "<br>Battery pin: " + String((unsigned long)batteryPinMillivolts()) + " mV";
     unsigned long lastActivity = millis();
     while (millis() - lastActivity < PORTAL_IDLE_MS) {
+        alive(120);
         digitalWrite(PIN_BLUE_LED, (millis() / 400) % 2);
         int ready = netWait(webSocket, dnsSocket, 50);
         if (ready & 2) handleDns(ip);

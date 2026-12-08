@@ -13,6 +13,7 @@ ltchiptool=${LTCHIPTOOL:-$repo/../venv/bin/ltchiptool}
 [ -x "$ltchiptool" ] || ltchiptool=${LTCHIPTOOL:-ltchiptool}
 slot1=0x6000
 slot2=0x206000
+trial=0x303000 # "new firmware on trial" note, must not survive a serial flash
 
 write() { # file flash_offset [skip length]
     local extra=()
@@ -40,12 +41,14 @@ install)
     trap 'rm -f "$blank"' EXIT
     head -c 4096 /dev/zero | tr '\0' '\377' >"$blank"
     write "$blank" $slot2
+    write "$blank" $trial
     echo "Done. Power-cycle the board."
     ;;
 restore)
     # both firmware slots whole: an update over Wi-Fi may have written either
     write "$stock" $slot1 $slot1 $((0x100000))
     write "$stock" $slot2 $slot2 $((0xFA000))
+    write "$stock" $trial $trial 4096
     echo "Stock firmware restored. Power-cycle the board."
     ;;
 *)

@@ -72,8 +72,15 @@ is checked against GitHub's certificate and the release's SHA-256, so the protec
 you upload is only checked to be firmware for this button.
 
 The new image goes into the slot that is not running and is made bootable only after it has been read back and
-verified, so an interrupted update leaves the old firmware. A new firmware that starts but misbehaves needs the
-serial cable.
+verified, so an interrupted update leaves the old firmware.
+
+**Automatic rollback:** a freshly installed firmware is on trial until it gets a report acknowledged or serves the
+settings page. If it starts three times without that, the next start goes back to the previous firmware. A watchdog
+restarts it if it hangs. Two limits: a network or broker outage right after an update can also cause a rollback,
+and a firmware that dies before the check at the top of `setup()` still needs the serial cable.
+
+To try it, build a deliberately hanging image with `TEST_HANG=1 ./build.sh`, upload `build/broken/` from the
+settings page with force ticked, and wait a few minutes.
 
 ## Build
 
@@ -89,7 +96,7 @@ the Arduino IDE: it patches the prebuilt low-power image so the button and the t
 
 ## Tests
 
-`tests/run.sh` checks the version rules, the image check and the MQTT client on a PC (needs gcc and python3).
+`tests/run.sh` checks the version rules, the image check, the MQTT client and the slot switching (with power cuts) on a PC (needs gcc and python3).
 
 ## Releases
 
