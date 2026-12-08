@@ -12,6 +12,7 @@
 #include "portal.h"
 #include "report.h"
 #include "settings.h"
+#include "wifi_join.h"
 
 const unsigned long SETUP_HOLD_MS = 7000;
 const unsigned long RESET_HOLD_MS = 20000;
@@ -73,16 +74,6 @@ static Press readPress(WakeCause cause) {
     return PRESS_SINGLE;
 }
 
-static bool joinWifi(Settings &s) {
-    for (int attempt = 1; attempt <= 2; attempt++) {
-        printf("joining '%s', attempt %d\r\n", s.ssid, attempt);
-        int status = s.password[0] ? WiFi.begin(s.ssid, (const char *)s.password) : WiFi.begin(s.ssid);
-        if (status == WL_CONNECTED) return true;
-        delay(1000);
-    }
-    return false;
-}
-
 static void deepSleep(uint32_t minutes) {
     for (int i = 0; i < 100 && buttonPressed(); i++) delay(100);
     rgb(0, 0, 0);
@@ -101,6 +92,12 @@ static void deepSleep(uint32_t minutes) {
     PowerSave.enable();
 }
 
+static bool showLights = false;
+
+static void showSent() {
+    if (showLights) rgb(0, 255, 0);
+}
+
 void setup() {
     Serial.begin(115200);
     PowerSave.begin(DEEPSLEEP_MODE);
@@ -108,7 +105,8 @@ void setup() {
     hwBegin();
 
     const char *names[] = {"power on", "button", "timer"};
-    printf("\r\n=== button %s, built " __DATE__ " " __TIME__ ", woke by: %s ===\r\n", firmwareVersion, names[cause]);
+    printf("\r\n=== button %s, built " __DATE__ " " __TIME__ ", slot %d, woke by: %s ===\r\n", firmwareVersion,
+           runningSlot() == SLOT2 ? 2 : runningSlot() == SLOT1 ? 1 : 0, names[cause]);
 
     Press press = readPress(cause);
     const char *pressNames[] = {NULL, "single", "double", "long", NULL, NULL};
@@ -136,7 +134,7 @@ void setup() {
         // on the LAN if the stored Wi-Fi works, otherwise the setup access point
         scanForNames();
         rgb(255, 255, 255);
-        if (joinWifi(settings)) {
+        if (joinWifi(settings, false)) {
             runLanPage(settings);
         } else {
             runPortal(settings, false);
@@ -146,29 +144,25 @@ void setup() {
     }
 
     // a heartbeat stays dark, a press gives feedback
-    bool lights = cause != WAKE_TIMER;
-    if (lights) rgb(255, 255, 255);
+    showLights = cause != WAKE_TIMER;
+    if (showLights) rgb(255, 255, 255);
 
-    if (joinWifi(settings)) {
+    bool sent = false;
+    if (joinWifi(settings, true)) {
         IPAddress ip = WiFi.localIP();
         printf("connected: %d.%d.%d.%d, signal %ld dBm, MAC %s\r\n", ip[0], ip[1], ip[2], ip[3], (long)WiFi.RSSI(),
                macString().c_str());
         uint32_t batteryMv = batteryPinMillivolts();
         printf("battery pin: %lu mV\r\n", (unsigned long)batteryMv);
-        bool sent = sendReport(settings, pressNames[press], names[cause], batteryMv);
+        sent = sendReport(settings, pressNames[press], names[cause], batteryMv, showSent);
         printf("report %s\r\n", sent ? "SENT" : "FAILED");
-        if (lights) {
-            if (sent) {
-                rgb(0, 255, 0);
-            } else {
-                rgb(255, 0, 0);
-            }
-        }
     } else {
         printf("could not join Wi-Fi (MAC %s). Hold the button 7 s for setup.\r\n", macString().c_str());
-        if (lights) rgb(255, 0, 0);
     }
-    if (lights) delay(1500);
+    if (showLights) {
+        if (!sent) rgb(255, 0, 0);
+        delay(1500);
+    }
     deepSleep(settings.reportMinutes);
 }
 

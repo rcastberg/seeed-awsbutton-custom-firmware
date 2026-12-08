@@ -1,9 +1,9 @@
 // MQTT report with Home Assistant discovery: three press triggers and a few diagnostic sensors.
-// Discovery and state are retained; press events never are.
+// Discovery and state are retained; press events never are. Everything is acknowledged by the broker.
 #pragma once
-#include <PubSubClient.h>
 #include <WiFi.h>
 
+#include "mqtt.h"
 #include "settings.h"
 #include "version.h"
 
@@ -16,14 +16,16 @@ static String jsonEscape(const char *in) {
     return out;
 }
 
-static bool publishText(PubSubClient &mqtt, const String &topic, const String &payload, bool retained) {
-    bool ok = mqtt.publish(topic.c_str(), payload.c_str(), retained);
-    if (!ok) printf("publish failed: %s\r\n", topic.c_str());
+static bool publishText(Mqtt &m, const String &topic, const String &payload, bool retained) {
+    bool ok = mqttPublish(m, topic.c_str(), payload.c_str(), retained);
+    if (!ok) printf("publish not acknowledged: %s\r\n", topic.c_str());
     return ok;
 }
 
-// press: "single", "double", "long" or NULL for a plain report. true when everything was sent.
-inline bool sendReport(const Settings &s, const char *press, const char *wake, uint32_t batteryMv) {
+// press: "single", "double", "long" or NULL for a plain report. confirmed() runs as soon as the broker has the
+// press (or, without one, the state), so the light does not wait for the rest. true when all was acknowledged.
+inline bool sendReport(const Settings &s, const char *press, const char *wake, uint32_t batteryMv,
+                       void (*confirmed)()) {
     uint8_t mac[6];
     WiFi.macAddress(mac);
     char id[24];
@@ -32,30 +34,38 @@ inline bool sendReport(const Settings &s, const char *press, const char *wake, u
     String actionTopic = base + "/action";
     String stateTopic = base + "/state";
 
-    static WiFiClient net;
-    static PubSubClient mqtt(net);
-    mqtt.setBufferSize(768);
-    mqtt.setSocketTimeout(5);
-    mqtt.setServer(s.mqttHost, (uint16_t)s.mqttPort);
-    bool connected = s.mqttUser[0] ? mqtt.connect(id, s.mqttUser, s.mqttPassword) : mqtt.connect(id);
-    if (!connected) {
-        // -2: no TCP connection (address or firewall). 4 or 5: login refused.
-        printf("MQTT connect to %s:%lu failed, state %d\r\n", s.mqttHost, (unsigned long)s.mqttPort, mqtt.state());
+    IPAddress broker;
+    if (!WiFi.hostByName(s.mqttHost, broker)) {
+        printf("cannot resolve %s\r\n", s.mqttHost);
         return false;
     }
+    Mqtt m;
+    int result = mqttConnect(m, (uint32_t)broker, (uint16_t)s.mqttPort, id, s.mqttUser, s.mqttPassword);
+    if (result != 0) {
+        // -2: no TCP connection (address or firewall). 4 or 5: login refused.
+        printf("MQTT connect to %s:%lu failed, state %d\r\n", s.mqttHost, (unsigned long)s.mqttPort, result);
+        mqttClose(m);
+        return false;
+    }
+    printf("[%lu ms] broker connected\r\n", millis());
 
     // the press goes first, it is what someone is waiting for
     bool ok = true;
-    if (press) ok &= publishText(mqtt, actionTopic, press, false);
+    if (press) {
+        ok = publishText(m, actionTopic, press, false);
+        printf("[%lu ms] press %s\r\n", millis(), ok ? "confirmed" : "NOT confirmed");
+        if (ok && confirmed) confirmed();
+    }
 
     String device = String("\"device\":{\"identifiers\":[\"") + id + "\"],\"name\":\"" + jsonEscape(s.deviceName) +
-                    "\",\"manufacturer\":\"Seeed Studio\",\"model\":\"IoT Button for AWS\",\"sw_version\":\"" + firmwareVersion + "\"}";
+                    "\",\"manufacturer\":\"Seeed Studio\",\"model\":\"IoT Button for AWS\",\"sw_version\":\"" +
+                    firmwareVersion + "\"}";
 
     const char *presses[][2] = {{"single", "button_short_press"},
                                 {"double", "button_double_press"},
                                 {"long", "button_long_press"}};
     for (int i = 0; i < 3; i++) {
-        ok &= publishText(mqtt, String("homeassistant/device_automation/") + id + "/" + presses[i][0] + "/config",
+        ok &= publishText(m, String("homeassistant/device_automation/") + id + "/" + presses[i][0] + "/config",
                           String("{\"automation_type\":\"trigger\",\"type\":\"") + presses[i][1] +
                               "\",\"subtype\":\"button_1\",\"topic\":\"" + actionTopic + "\",\"payload\":\"" +
                               presses[i][0] + "\"," + device + "}",
@@ -68,7 +78,7 @@ inline bool sendReport(const Settings &s, const char *press, const char *wake, u
         {"rssi", "Wi-Fi signal", "\"unit_of_measurement\":\"dBm\",\"device_class\":\"signal_strength\","},
         {"wake", "Last wake", ""}};
     for (int i = 0; i < 3; i++) {
-        ok &= publishText(mqtt, String("homeassistant/sensor/") + id + "/" + sensors[i][0] + "/config",
+        ok &= publishText(m, String("homeassistant/sensor/") + id + "/" + sensors[i][0] + "/config",
                           String("{\"name\":\"") + sensors[i][1] + "\",\"unique_id\":\"" + id + "_" + sensors[i][0] +
                               "\",\"state_topic\":\"" + stateTopic + "\",\"value_template\":\"{{ value_json." +
                               sensors[i][0] + " }}\"," + sensors[i][2] + "\"entity_category\":\"diagnostic\"," +
@@ -76,12 +86,13 @@ inline bool sendReport(const Settings &s, const char *press, const char *wake, u
                           true);
     }
 
-    ok &= publishText(mqtt, stateTopic,
-                      String("{\"battery_pin_mv\":") + String((unsigned long)batteryMv) + ",\"rssi\":" +
-                          String((long)WiFi.RSSI()) + ",\"wake\":\"" + wake + "\"}",
-                      true);
-    delay(200);
-    mqtt.disconnect();
-    delay(200);
+    bool stateSent = publishText(m, stateTopic,
+                                 String("{\"battery_pin_mv\":") + String((unsigned long)batteryMv) + ",\"rssi\":" +
+                                     String((long)WiFi.RSSI()) + ",\"wake\":\"" + wake + "\"}",
+                                 true);
+    if (stateSent && !press && confirmed) confirmed();
+    ok &= stateSent;
+    mqttClose(m);
+    printf("[%lu ms] report done\r\n", millis());
     return ok;
 }

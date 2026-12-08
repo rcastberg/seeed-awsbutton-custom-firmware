@@ -24,7 +24,9 @@ jobs:
           [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag must look like v1.2.3"; exit 1; }
           echo "VERSION=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - name: Build
-        run: ./build.sh button
+        run: UPDATE_REPO=$GITHUB_REPOSITORY ./build.sh button
+      - name: Test
+        run: tests/run.sh
       - name: Name the files
         run: |
           mkdir dist

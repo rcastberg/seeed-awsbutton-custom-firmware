@@ -73,3 +73,59 @@ void netSend(int udp, const uint8_t *data, int length, uint32_t address, uint16_
     to.sin_port = port;
     lwip_sendto(udp, data, length, 0, (struct sockaddr *)&to, sizeof(to));
 }
+
+int netConnect(uint32_t address, uint16_t port, int waitMs) {
+    int sock = lwip_socket(AF_INET, SOCK_STREAM, 0);
+    if (sock < 0) return -1;
+    struct sockaddr_in to;
+    memset(&to, 0, sizeof(to));
+    to.sin_family = AF_INET;
+    to.sin_addr.s_addr = address;
+    to.sin_port = htons(port);
+    int flags = lwip_fcntl(sock, F_GETFL, 0);
+    lwip_fcntl(sock, F_SETFL, flags | O_NONBLOCK);
+    if (lwip_connect(sock, (struct sockaddr *)&to, sizeof(to)) < 0) {
+        fd_set writable;
+        FD_ZERO(&writable);
+        FD_SET(sock, &writable);
+        struct timeval timeout;
+        timeout.tv_sec = waitMs / 1000;
+        timeout.tv_usec = (waitMs % 1000) * 1000;
+        int error = 0;
+        socklen_t size = sizeof(error);
+        if (lwip_select(sock + 1, NULL, &writable, NULL, &timeout) <= 0 ||
+            lwip_getsockopt(sock, SOL_SOCKET, SO_ERROR, &error, &size) < 0 || error != 0) {
+            lwip_close(sock);
+            return -1;
+        }
+    }
+    lwip_fcntl(sock, F_SETFL, flags);
+    netSetTimeout(sock, waitMs);
+    return sock;
+}
+
+int netWrite(int sock, const uint8_t *data, int length) {
+    while (length > 0) {
+        int sent = lwip_send(sock, data, length, 0);
+        if (sent <= 0) return -1;
+        data += sent;
+        length -= sent;
+    }
+    return 0;
+}
+
+int netRead(int sock, uint8_t *data, int size, int waitMs) {
+    if (netWait(sock, -1, waitMs) == 0) return -1;
+    return lwip_recv(sock, data, size, 0);
+}
+
+void netSetTimeout(int sock, int waitMs) {
+    // lwIP 2 as built here takes milliseconds, not a struct timeval
+    int ms = waitMs;
+    lwip_setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &ms, sizeof(ms));
+    lwip_setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &ms, sizeof(ms));
+}
+
+void netClose(int sock) {
+    lwip_close(sock);
+}

@@ -5,7 +5,8 @@
 
 const unsigned int SETTINGS_ADDRESS = 0x300000;
 const uint32_t SETTINGS_MAGIC_V1 = 0x314E5442;  // "BTN1": Wi-Fi only
-const uint32_t SETTINGS_MAGIC = 0x324E5442;     // "BTN2"
+const uint32_t SETTINGS_MAGIC_V2 = 0x324E5442;  // "BTN2": no channel option or fixed address
+const uint32_t SETTINGS_MAGIC = 0x334E5442;     // "BTN3"
 const uint32_t DEFAULT_REPORT_MINUTES = 360;
 const uint32_t MIN_REPORT_MINUTES = 1;
 const uint32_t MAX_REPORT_MINUTES = 1440;
@@ -23,8 +24,28 @@ struct Settings {
     char mqttPassword[65];
     char deviceName[33];
     char adminPassword[64];  // chosen at first setup: settings page and setup network
+    uint32_t optimizeChannel;  // 1: try the channel of the last connection first
+    char fixedIp[16];          // empty: DHCP
+    char netmask[16];
+    char gateway[16];
+    char dns[16];              // empty: the gateway
     uint32_t checksum;  // must stay last
 };
+
+struct SettingsV2 {
+    uint32_t magic;
+    char ssid[33];
+    char password[65];
+    uint32_t reportMinutes;
+    char mqttHost[64];
+    uint32_t mqttPort;
+    char mqttUser[33];
+    char mqttPassword[65];
+    char deviceName[33];
+    char adminPassword[64];
+    uint32_t checksum;
+};
+static_assert(offsetof(SettingsV2, adminPassword) == offsetof(Settings, adminPassword), "old settings layout");
 
 struct SettingsV1 {
     uint32_t magic;
@@ -46,6 +67,7 @@ inline void settingsDefaults(Settings &s) {
     s.magic = SETTINGS_MAGIC;
     s.reportMinutes = DEFAULT_REPORT_MINUTES;
     s.mqttPort = DEFAULT_MQTT_PORT;
+    s.optimizeChannel = 1;
     strncpy(s.deviceName, DEFAULT_DEVICE_NAME, sizeof(s.deviceName) - 1);
 }
 
@@ -55,6 +77,16 @@ inline bool settingsLoad(Settings &s) {
     FlashMemory.read();
     memcpy(&s, FlashMemory.buf, sizeof(s));
     if (s.magic == SETTINGS_MAGIC && s.checksum == fnv1a(&s, offsetof(Settings, checksum)) && s.ssid[0]) return true;
+
+    // everything carries over from the second format
+    SettingsV2 two;
+    memcpy(&two, FlashMemory.buf, sizeof(two));
+    if (two.magic == SETTINGS_MAGIC_V2 && two.checksum == fnv1a(&two, offsetof(SettingsV2, checksum)) && two.ssid[0]) {
+        settingsDefaults(s);
+        memcpy(&s, &two, offsetof(SettingsV2, adminPassword) + sizeof(two.adminPassword));
+        s.magic = SETTINGS_MAGIC;
+        return true;
+    }
 
     // carry the Wi-Fi settings over from the first format
     SettingsV1 old;

@@ -36,7 +36,10 @@ mkdir -p "$out"
 rm -f "$tools/km0_km4_image2.bin"
 version=${VERSION:-$(git -C "$repo" describe --tags --dirty --always 2>/dev/null || echo dev)}
 [[ $version =~ ^[A-Za-z0-9._+-]+$ ]] || { echo "bad version string: $version" >&2; exit 1; }
-printf '#define FIRMWARE_VERSION "%s"\n' "$version" >"$repo/$sketch/version_gen.h"
+# where "Check for update" looks for releases
+update_repo=${UPDATE_REPO:-rcastberg/seeed-awsbutton-custom-firmware}
+[[ $update_repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "bad UPDATE_REPO" >&2; exit 1; }
+printf '#define FIRMWARE_VERSION "%s"\n#define UPDATE_REPO "%s"\n' "$version" "$update_repo" >"$repo/$sketch/version_gen.h"
 echo "version: $version"
 # --clean: arduino-cli's cache keeps stale objects after files are renamed
 arduino-cli compile --clean -b "$board" "$repo/$sketch"

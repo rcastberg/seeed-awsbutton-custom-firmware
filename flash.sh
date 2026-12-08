@@ -43,9 +43,9 @@ install)
     echo "Done. Power-cycle the board."
     ;;
 restore)
-    # everything from slot 1 up to the end of the stock slot 1, then the slot 2 header
+    # both firmware slots whole: an update over Wi-Fi may have written either
     write "$stock" $slot1 $slot1 $((0x100000))
-    write "$stock" $slot2 $slot2 4096
+    write "$stock" $slot2 $slot2 $((0xFA000))
     echo "Stock firmware restored. Power-cycle the board."
     ;;
 *)

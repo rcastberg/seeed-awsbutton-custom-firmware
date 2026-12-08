@@ -1,0 +1,66 @@
+// Run with tests/run.sh
+#include <arpa/inet.h>
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "../button/fwinfo.h"
+#include "../button/mqtt.h"
+
+static void versions() {
+    assert(isDowngrade("v1.2.3", "v1.2.2"));
+    assert(isDowngrade("v1.10.0", "v1.9.9"));
+    assert(!isDowngrade("v1.2.3", "v1.2.3"));
+    assert(!isDowngrade("v1.2.3", "v1.3.0"));
+    assert(isDowngrade("v1.2.3-2-gabc", "v1.2.3"));
+    assert(!isDowngrade("v1.2.3", "v1.2.3-dirty"));
+    assert(isDowngrade("v1.0.0", "1370599-dirty"));  // unnumbered over a release
+    assert(!isDowngrade("1370599-dirty", "v0.0.1"));  // anything over a development build
+    Version v;
+    assert(!parseVersion("v1.2", v) && !parseVersion("v1.2.3x", v) && !parseVersion("", v));
+    puts("versions ok");
+}
+
+static void image(const char *path) {
+    FILE *f = fopen(path, "rb");
+    assert(f);
+    ImageScan scan;
+    scan.begin();
+    uint8_t buffer[1460];
+    size_t got, total = 0;
+    srand(1);
+    while ((got = fread(buffer, 1, 1 + rand() % sizeof(buffer), f)) > 0) {
+        scan.feed(buffer, got);
+        total += got;
+    }
+    fclose(f);
+    printf("image: %zu bytes, %d signatures, version '%s'\n", total, scan.signatures, scan.version);
+    assert(scan.looksLikeButtonFirmware() && total <= FIRMWARE_MAX_SIZE);
+}
+
+static void mqtt(uint16_t port) {
+    uint32_t local = inet_addr("127.0.0.1");
+    Mqtt m;
+    int refused = mqttConnect(m, local, port, "test", "user", "wrong");
+    printf("wrong password gives %d\n", refused);
+    assert(refused == 4 || refused == 5);
+    mqttClose(m);
+    assert(mqttConnect(m, local, port, "test", "user", "right") == 0);
+    assert(mqttPublish(m, "t/action", "single", false));
+    char big[700];
+    memset(big, 'x', sizeof(big));
+    big[sizeof(big) - 1] = 0;
+    assert(mqttPublish(m, "t/long", big, true));  // two-byte length
+    mqttClose(m);
+    assert(mqttConnect(m, local, 1, "test", "", "") == MQTT_NO_CONNECTION);
+    puts("mqtt ok");
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 3);
+    setvbuf(stdout, NULL, _IONBF, 0);
+    versions();
+    image(argv[1]);
+    mqtt((uint16_t)atoi(argv[2]));
+    return 0;
+}

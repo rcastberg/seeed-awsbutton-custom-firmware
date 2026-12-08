@@ -4,6 +4,7 @@
 #include "version_gen.h"
 #else
 #define FIRMWARE_VERSION "dev"
+#define UPDATE_REPO "rcastberg/seeed-awsbutton-custom-firmware"
 #endif
 
 // The marker lets an update check read the version out of an image file before installing it.

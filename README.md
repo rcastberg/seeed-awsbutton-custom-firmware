@@ -9,16 +9,18 @@ Unofficial: not connected to Seeed Studio or AWS. It can leave your button unusa
 |---|---|
 | <img src="docs/board-front.jpg" alt="Component side of the board" width="300"> | <img src="docs/board-back.jpg" alt="Back of the board" width="300"> |
 
-## What works
+## Features
 
 - Setup network with a captive page on first boot; you choose a button password there
-- Single, double and long press as Home Assistant device triggers (MQTT discovery)
+- Single, double and long press as Home Assistant device triggers (MQTT discovery), acknowledged by the broker
 - Deep sleep, woken by the button or a report timer (1 to 1440 minutes; tested at 60)
 - Settings page on your network, with download and upload of the settings as YAML
+- **Optimize channel choice** (try the last Wi-Fi channel first) and an optional fixed IP address
+- Firmware update from a file or from the latest GitHub release
 - Factory reset by holding the button
 
-Not done yet: over-the-air updates, battery voltage calibration, sleep current measurement. Press to sent takes
-about 7 seconds.
+**Not yet tested on hardware:** the channel option, fixed address, acknowledged publish and both ways of updating.
+Not done: battery voltage calibration, sleep current measurement.
 
 ## Using the button
 
@@ -30,11 +32,37 @@ about 7 seconds.
 | Hold 7 to 20 s (light turns blue) | settings page |
 | Hold 20 to 30 s (light turns red) | factory reset |
 
-After a press the light is white while connecting, then green (sent) or red (failed). Green means the messages
-were written to the broker connection; the broker does not acknowledge them.
+| Light | Meaning |
+|---|---|
+| White | press registered, connecting |
+| Green | the broker has acknowledged the press |
+| Red | Wi-Fi or MQTT failed |
+| Blinking blue | settings page is open |
+| Purple | installing an update |
+
+Timer reports stay dark. Green means the broker has the message, not that an automation ran.
 
 On first boot, join the open `AWSButton-xxxx` network. Later the settings page asks for the button password
-(any user name). It is plain HTTP, and settings are stored unencrypted in flash.
+(any user name). It is plain HTTP, so use `http://`, and settings are stored unencrypted in flash.
+
+A fixed address applies to reports only: the settings page always uses DHCP, so a mistyped address cannot lock
+you out.
+
+## Updating
+
+Open the settings page (hold 7 s), then either
+
+- **Check GitHub for update**, which shows the installed and latest versions and an **Install** button. The button
+  needs internet access, and the repository and its release must be public.
+- **Install from a file**: choose a `.bin` from a release or from `build/button/`.
+
+Nothing updates by itself. An older version is refused unless you tick force. Releases are not signed: the download
+is checked against GitHub's certificate and the release's SHA-256, so the protection is your GitHub account. A file
+you upload is only checked to be firmware for this button.
+
+The new image goes into the slot that is not running and is made bootable only after it has been read back and
+verified, so an interrupted update leaves the old firmware. A new firmware that starts but misbehaves needs the
+serial cable.
 
 ## Build
 
@@ -48,6 +76,10 @@ Needs `arduino-cli` and `python3`.
 The first run installs Realtek's AmebaD 3.1.9 board package into `.arduino/`. Always build with this script, not
 the Arduino IDE: it patches the prebuilt low-power image so the button and the timer can wake the chip.
 
+## Tests
+
+`tests/run.sh` checks the version rules, the image check and the MQTT client on a PC (needs gcc and python3).
+
 ## Releases
 
 Pushing a tag builds the firmware on GitHub and publishes it with its SHA-256:
@@ -59,7 +91,7 @@ git tag v0.1.0 && git push origin v0.1.0
 Tags must look like `v1.2.3`. The tag is the firmware version: it shows on the settings page, in the serial log
 and on the Home Assistant device. Local builds use `git describe`.
 
-A released image goes in `build/button/km0_km4_image2.bin` for `flash.sh install button`.
+To flash a released image by serial, save it as `build/button/km0_km4_image2.bin` and run `flash.sh install button`.
 
 ## Flash
 
@@ -110,7 +142,7 @@ Then build, enter download mode again, and flash:
 
 ```sh
 ./flash.sh install button
-./flash.sh restore        # back to stock (untested)
+./flash.sh restore        # back to stock, rewrites both slots (untested)
 ```
 
 Set `STOCK`, `LTCHIPTOOL` or `PORT` if yours are elsewhere. `install` keeps the stock bootloaders.

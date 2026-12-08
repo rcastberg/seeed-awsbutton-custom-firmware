@@ -18,6 +18,13 @@ int netAccept(int tcp);  // only after netWait says so
 int netReceive(int udp, uint8_t *data, int size, uint32_t *address, uint16_t *port);
 void netSend(int udp, const uint8_t *data, int length, uint32_t address, uint16_t port);
 
+// TCP with time limits: the core's WiFiClient can block for ever. Address in network byte order.
+int netConnect(uint32_t address, uint16_t port, int waitMs);  // socket or -1
+int netWrite(int sock, const uint8_t *data, int length);      // 0 when everything was sent
+int netRead(int sock, uint8_t *data, int size, int waitMs);   // bytes, 0 closed, -1 error or timeout
+void netSetTimeout(int sock, int waitMs);                     // for code that reads the socket itself
+void netClose(int sock);
+
 #ifdef __cplusplus
 }
 #endif

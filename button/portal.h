@@ -2,13 +2,16 @@
 //  - setup access point: DNS answers every name with our address. Open until a password is set, then WPA2.
 //  - on the LAN: at the button's own address, behind that password (any user name).
 #pragma once
-#include "version.h"
 #include <WiFi.h>
 #include <wifi_drv.h>
 
+#include "github.h"
 #include "hw.h"
 #include "net.h"
+#include "ota.h"
 #include "settings.h"
+#include "version.h"
+#include "wifi_join.h"
 
 extern "C" {
 #include <sys_api.h>
@@ -151,6 +154,11 @@ static void sendSettingsFile(WiFiClient &client, const Settings &s, bool passwor
     file += "device_name: " + quoted(s.deviceName) + "\n";
     file += "report_minutes: " + String((unsigned long)s.reportMinutes) + "\n";
     if (passwords) file += "button_password: " + quoted(s.adminPassword) + "\n";
+    file += String("optimize_channel: ") + (s.optimizeChannel ? "true" : "false") + "\n";
+    file += "fixed_ip: " + quoted(s.fixedIp) + "\n";
+    file += "netmask: " + quoted(s.netmask) + "\n";
+    file += "gateway: " + quoted(s.gateway) + "\n";
+    file += "dns: " + quoted(s.dns) + "\n";
     client.print("HTTP/1.1 200 OK\r\nContent-Type: application/yaml; charset=utf-8\r\n"
                  "Content-Disposition: attachment; filename=\"button-settings.yaml\"\r\n"
                  "Cache-Control: no-store\r\nConnection: close\r\nContent-Length: ");
@@ -168,10 +176,12 @@ static const char LOAD_FILE_HTML[] =
     "</details><p id=loaded></p>"
     "<script>function fill(text){var map={wifi_ssid:['ssid'],wifi_password:['pass'],mqtt_host:['mhost'],"
     "mqtt_port:['mport'],mqtt_user:['muser'],mqtt_password:['mpass'],device_name:['name'],report_minutes:['mins'],"
-    "button_password:['admin','admin2']},n=0;text.split('\\n').forEach(function(line){"
+    "button_password:['admin','admin2'],optimize_channel:['optch'],fixed_ip:['ip'],netmask:['mask'],"
+    "gateway:['gw'],dns:['dns']},n=0;text.split('\\n').forEach(function(line){"
     "var m=line.trim().match(/^([a-z_]+):\\s*(.*)$/);if(!m||!map[m[1]])return;var v=m[2];"
     "if(v.charAt(0)=='\"'){try{v=JSON.parse(v)}catch(e){return}}"
-    "map[m[1]].forEach(function(k){var f=document.getElementsByName(k)[0];if(f)f.value=v});n++});"
+    "map[m[1]].forEach(function(k){var f=document.getElementsByName(k)[0];if(!f)return;"
+    "if(f.type=='checkbox')f.checked=v=='true';else f.value=v});n++});"
     "document.getElementById('paste').value='';"
     "document.getElementById('loaded').textContent=n?n+' settings filled in. Check them and press Save.'"
     ":'No settings found in that text.'}</script>";
@@ -198,7 +208,18 @@ static String formPage(const Settings &s, const char *message) {
     c += htmlEscape(s.deviceName);
     c += F("'><label>Report every (minutes)</label><input name=mins type=number min=1 max=1440 value=");
     c += String((unsigned long)s.reportMinutes);
-    c += F("><h3>Button password</h3><small>Protects this page and the setup network. 8 to 63 characters.</small>");
+    c += F("><h3>Network</h3><label><input type=checkbox name=optch value=yes style='display:inline;width:auto'");
+    if (s.optimizeChannel) c += F(" checked");
+    c += F("> Optimize channel choice</label><small>Fixed address: leave empty to use DHCP. This page always uses DHCP.</small>");
+    const char *fields[][3] = {{"ip", "IP address", s.fixedIp},
+                               {"mask", "Netmask", s.netmask},
+                               {"gw", "Gateway", s.gateway},
+                               {"dns", "DNS server (empty: the gateway)", s.dns}};
+    for (int i = 0; i < 4; i++) {
+        c += String("<label>") + fields[i][1] + "</label><input name=" + fields[i][0] +
+             " maxlength=15 inputmode=decimal autocomplete=off value='" + htmlEscape(fields[i][2]) + "'>";
+    }
+    c += F("<h3>Button password</h3><small>Protects this page and the setup network. 8 to 63 characters.</small>");
     String adminAttr = s.adminPassword[0] ? " placeholder='unchanged if left empty'" : " required";
     c += "<input name=admin class=s autocomplete=off autocapitalize=none autocorrect=off spellcheck=false minlength=8 maxlength=63" + adminAttr + ">";
     c += "<label>Repeat it</label><input name=admin2 class=s autocomplete=off autocapitalize=none autocorrect=off spellcheck=false maxlength=63" + adminAttr + ">";
@@ -212,6 +233,19 @@ static String formPage(const Settings &s, const char *message) {
                "style='display:inline;width:auto'> Include passwords (plain text in the file)</label>"
                "<input type=submit value='Download saved settings'></form>");
     }
+    if (s.adminPassword[0]) {
+        c += F("<h3>Firmware</h3>");
+        if (lanMode) {
+            c += F("<form method=post action=/check><input type=submit value='Check GitHub for update'></form>");
+        }
+        c += F("<label>Install from a file</label><input type=file id=fw accept=.bin>"
+               "<label><input type=checkbox id=force style='display:inline;width:auto'> Force, even if older</label>"
+               "<button type=button onclick=\"var f=document.getElementById('fw').files[0],o=document.getElementById('up');"
+               "if(!f){o.textContent='Choose a file first.';return}o.textContent='Uploading, do not remove power...';"
+               "fetch('/update'+(document.getElementById('force').checked?'?force=yes':''),{method:'POST',body:f})"
+               ".then(function(r){return r.text()}).then(function(t){o.textContent=t})"
+               ".catch(function(){o.textContent='Connection lost.'})\">Upload and install</button><p id=up></p>");
+    }
     c += F(
            "<form method=post action=/reset><label><input type=checkbox name=sure value=yes required "
            "style='display:inline;width:auto'> Erase all settings</label>"
@@ -221,36 +255,28 @@ static String formPage(const Settings &s, const char *message) {
     return c;
 }
 
-// Reads one request. Returns false on timeout or oversize.
-static bool readRequest(WiFiClient &client, String &head, String &body) {
-    unsigned long start = millis();
-    int contentLength = -1;
-    bool inBody = false;
-    while (millis() - start < 3000 && client.connected()) {
-        if (!client.available()) {
-            delay(2);
-            continue;
-        }
-        int c = client.read();
-        if (c < 0) continue;
-        if (!inBody) {
-            head += (char)c;
-            if (head.length() > 3000) return false;
-            if (head.endsWith("\r\n\r\n")) {
-                inBody = true;
-                String lower = head;
-                lower.toLowerCase();
-                int at = lower.indexOf("content-length:");
-                contentLength = at < 0 ? 0 : lower.substring(at + 15).toInt();
-                if (contentLength > 1500) return false;
-                if (contentLength == 0) return true;
-            }
-        } else {
-            body += (char)c;
-            if ((int)body.length() >= contentLength) return true;
-        }
+static long contentLengthOf(const String &head) {
+    String lower = head;
+    lower.toLowerCase();
+    int at = lower.indexOf("content-length:");
+    return at < 0 ? 0 : lower.substring(at + 15).toInt();
+}
+
+// Reads one request; an upload's body is left on the socket. Returns false on timeout or oversize.
+static bool readRequest(int sock, String &head, String &body) {
+    uint8_t c;
+    while (!head.endsWith("\r\n\r\n")) {
+        if (head.length() > 3000 || netRead(sock, &c, 1, 3000) != 1) return false;
+        head += (char)c;
     }
-    return false;
+    if (head.startsWith("POST /update")) return true;
+    long length = contentLengthOf(head);
+    if (length > 2500) return false;
+    while ((long)body.length() < length) {
+        if (netRead(sock, &c, 1, 3000) != 1) return false;
+        body += (char)c;
+    }
+    return true;
 }
 
 static String headerValue(const String &head, const char *name) {
@@ -311,6 +337,53 @@ static void copyField(char *to, size_t size, const String &from) {
     strncpy(to, from.c_str(), size - 1);
 }
 
+static void sendText(WiFiClient &client, const String &text) {
+    client.print("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: ");
+    client.print(text.length());
+    client.print("\r\n\r\n");
+    client.print(text);
+}
+
+// the raw image is the request body; true when it was installed
+static bool handleUpload(WiFiClient &client, int sock, const String &head) {
+    bool force = head.startsWith("POST /update?force=yes ");
+    long length = contentLengthOf(head);
+    const char *error = updater.begin(length < 0 ? 0 : (uint32_t)length);
+    static uint8_t chunk[1024];
+    while (!error && updater.remaining()) {
+        int got = netRead(sock, chunk, updater.remaining() < sizeof(chunk) ? updater.remaining() : sizeof(chunk), 15000);
+        error = got > 0 ? updater.write(chunk, got) : "The upload stopped early.";
+    }
+    if (!error) error = updater.finish(NULL, force);
+    rgb(0, 0, 0);
+    if (error) {
+        printf("update refused: %s\r\n", error);
+        // let the browser finish sending, or it never sees the answer
+        while (netRead(sock, chunk, sizeof(chunk), 500) > 0) {
+        }
+        sendText(client, error);
+        return false;
+    }
+    sendText(client, "Installed " + updater.newVersion + ". The button restarts now.");
+    return true;
+}
+
+static String updatePage(const String &latest) {
+    bool older = isDowngrade(firmwareVersion, latest.c_str());
+    String c = "<p>Installed: <b>" + htmlEscape(firmwareVersion) + "</b><br>Latest release: <b>" +
+               htmlEscape(latest.c_str()) + "</b></p>";
+    if (latest == firmwareVersion) {
+        c += F("<p>You have the latest release.</p>");
+    } else if (older) {
+        c += F("<p>The installed version is newer than the latest release.</p>");
+    }
+    c += "<form method=post action=/install><input type=hidden name=tag value='" + htmlEscape(latest.c_str()) + "'>";
+    if (older) c += F("<label><input type=checkbox name=force value=yes required style='display:inline;width:auto'> Force the older version</label>");
+    c += F("<input type=submit value='Install'></form><small>Takes about a minute. Do not remove power.</small>"
+           "<p><a href=/>Back</a></p>");
+    return c;
+}
+
 // returns true when the chip should restart
 static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActivity) {
     int sock = netAccept(webSocket);
@@ -319,7 +392,7 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
 
     String head, body;
     bool saved = false;
-    if (readRequest(client, head, body)) {
+    if (readRequest(sock, head, body)) {
         // request line and host only: never headers or form data, they carry passwords
         printf("web request: %s | %s\r\n", head.substring(0, head.indexOf('\r')).c_str(),
                headerValue(head, "host").c_str());
@@ -328,6 +401,25 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
         } else if (lanMode && !passwordOk(head, s)) {
             client.print("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Button\"\r\n"
                          "Connection: close\r\nContent-Length: 0\r\n\r\n");
+        } else if (head.startsWith("POST /update") && s.adminPassword[0] && sameSite(head, ip)) {
+            saved = handleUpload(client, sock, head);
+            lastActivity = millis();
+        } else if (head.startsWith("POST /check ") && lanMode) {
+            String tag;
+            const char *error = latestRelease(tag);
+            lastActivity = millis();
+            sendPage(client, error ? formPage(s, error) : updatePage(tag));
+        } else if (head.startsWith("POST /install ") && lanMode) {
+            const char *error = installRelease(formField(body, "tag"), formField(body, "force") == "yes");
+            rgb(0, 0, 0);
+            lastActivity = millis();
+            if (error) {
+                printf("update refused: %s\r\n", error);
+                sendPage(client, formPage(s, error));
+            } else {
+                sendPage(client, "<p>Installed " + htmlEscape(updater.newVersion.c_str()) + ". The button restarts now.</p>");
+                saved = true;
+            }
         } else if (head.startsWith("POST /export ") && s.adminPassword[0]) {
             lastActivity = millis();
             sendSettingsFile(client, s, formField(body, "secrets") == "yes");
@@ -357,6 +449,17 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
             }
             mqttHost.trim();
             mqttUser.trim();
+            String fixedIp = formField(body, "ip"), netmask = formField(body, "mask");
+            String gateway = formField(body, "gw"), dns = formField(body, "dns");
+            fixedIp.trim();
+            netmask.trim();
+            gateway.trim();
+            dns.trim();
+            IPAddress parsed;
+            bool addressOk = fixedIp.length() == 0 ||
+                             (parseAddress(fixedIp.c_str(), parsed) && parseAddress(netmask.c_str(), parsed) &&
+                              parseAddress(gateway.c_str(), parsed) &&
+                              (dns.length() == 0 || parseAddress(dns.c_str(), parsed)));
             bool keep = pass.length() == 0 && ssid == s.ssid;
             if (ssid.length() < 1 || ssid.length() > 32) {
                 sendPage(client, formPage(s, "Wi-Fi name must be 1 to 32 characters."));
@@ -370,6 +473,8 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
                 sendPage(client, formPage(s, "User name, password or button name is too long or empty."));
             } else if (mqttUser.length() && mqttPass.length() == 0 && !s.mqttPassword[0]) {
                 sendPage(client, formPage(s, "Enter the MQTT password for that user name."));
+            } else if (!addressOk) {
+                sendPage(client, formPage(s, "Fixed address: give a valid IP address, netmask and gateway, or leave the IP address empty."));
             } else if (admin != admin2) {
                 sendPage(client, formPage(s, "The two button passwords differ."));
             } else if ((admin.length() || !s.adminPassword[0]) && !adminValid) {
@@ -387,6 +492,11 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
                     strncpy(next.password, pass.c_str(), sizeof(next.password) - 1);
                 }
                 next.reportMinutes = mins;
+                next.optimizeChannel = formField(body, "optch") == "yes" ? 1 : 0;
+                copyField(next.fixedIp, sizeof(next.fixedIp), fixedIp);
+                copyField(next.netmask, sizeof(next.netmask), netmask);
+                copyField(next.gateway, sizeof(next.gateway), gateway);
+                copyField(next.dns, sizeof(next.dns), dns);
                 next.mqttPort = mqttPort;
                 if (admin.length()) copyField(next.adminPassword, sizeof(next.adminPassword), admin);
                 copyField(next.mqttHost, sizeof(next.mqttHost), mqttHost);
@@ -431,7 +541,7 @@ static void scanForNames() {
 // Serves until a restart is asked for, or nothing happens for PORTAL_IDLE_MS (returns).
 static void servePages(Settings &s, const IPAddress &ip) {
     macText = macString();
-    statusText = String("Firmware ") + firmwareVersion + ", built " + __DATE__ + " " + __TIME__ + "<br>MAC address: " + macText +
+    statusText = String("Firmware ") + firmwareVersion + ", built " + __DATE__ + " " + __TIME__ + ", slot " + (runningSlot() == SLOT2 ? "2" : "1") + "<br>MAC address: " + macText +
                  "<br>Battery pin: " + String((unsigned long)batteryPinMillivolts()) + " mV";
     unsigned long lastActivity = millis();
     while (millis() - lastActivity < PORTAL_IDLE_MS) {
