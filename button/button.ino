@@ -4,6 +4,7 @@
 // Press: single, double (second press within 0.6 s) or long (1 to 7 s). Hold 7 to 20 s: settings page.
 // Hold 20 to 30 s: factory reset.
 
+#include "log.h"
 #include "version.h"
 #include <PowerSave.h>
 #include <WiFi.h>
@@ -81,9 +82,9 @@ static void deepSleep(uint32_t minutes) {
     digitalWrite(PIN_BLUE_LED, LOW);
     digitalWrite(PIN_BATT_ENABLE, LOW);
     if (minutes) {
-        printf("deep sleep: button, or timer in %lu min\r\n", (unsigned long)minutes);
+        logLine("deep sleep: button, or timer in %lu min\r\n", (unsigned long)minutes);
     } else {
-        printf("deep sleep: button only\r\n");
+        logLine("deep sleep: button only\r\n");
     }
     delay(100);
     // this call also makes the build bundle the PA14 low-power image
@@ -105,15 +106,15 @@ void setup() {
     hwBegin();
 
     const char *names[] = {"power on", "button", "timer"};
-    printf("\r\n=== button %s, built " __DATE__ " " __TIME__ ", slot %d, woke by: %s ===\r\n", firmwareVersion,
+    logLine("\r\n=== button %s, built " __DATE__ " " __TIME__ ", slot %d, woke by: %s ===\r\n", firmwareVersion,
            runningSlot() == SLOT2 ? 2 : runningSlot() == SLOT1 ? 1 : 0, names[cause]);
 
     Press press = readPress(cause);
     const char *pressNames[] = {NULL, "single", "double", "long", NULL, NULL};
-    if (pressNames[press]) printf("press: %s\r\n", pressNames[press]);
+    if (pressNames[press]) logLine("press: %s\r\n", pressNames[press]);
 
     if (press == PRESS_RESET) {
-        printf("factory reset by button\r\n");
+        logLine("factory reset by button\r\n");
         settingsErase();
         delay(500);
         sys_reset();
@@ -121,7 +122,7 @@ void setup() {
 
     Settings settings;
     bool configured = settingsLoad(settings);
-    if (!configured) printf("no stored settings\r\n");
+    if (!configured) logLine("no stored settings\r\n");
 
     // no password chosen yet (blank button, or settings from an older build): open setup network
     if (!configured || !settings.adminPassword[0]) {
@@ -150,19 +151,24 @@ void setup() {
     bool sent = false;
     if (joinWifi(settings, true)) {
         IPAddress ip = WiFi.localIP();
-        printf("connected: %d.%d.%d.%d, signal %ld dBm, MAC %s\r\n", ip[0], ip[1], ip[2], ip[3], (long)WiFi.RSSI(),
+        logLine("connected: %d.%d.%d.%d, signal %ld dBm, MAC %s\r\n", ip[0], ip[1], ip[2], ip[3], (long)WiFi.RSSI(),
                macString().c_str());
         uint32_t batteryMv = batteryPinMillivolts();
-        printf("battery pin: %lu mV\r\n", (unsigned long)batteryMv);
+        logLine("battery pin: %lu mV\r\n", (unsigned long)batteryMv);
         sent = sendReport(settings, pressNames[press], names[cause], batteryMv, showSent);
-        printf("report %s\r\n", sent ? "SENT" : "FAILED");
+        logLine("report %s\r\n", sent ? "SENT" : "FAILED");
     } else {
-        printf("could not join Wi-Fi (MAC %s). Hold the button 7 s for setup.\r\n", macString().c_str());
+        logLine("could not join Wi-Fi (MAC %s). Hold the button 7 s for setup.\r\n", macString().c_str());
     }
-    if (showLights) {
-        if (!sent) rgb(255, 0, 0);
-        delay(1500);
+    if (showLights && !sent) rgb(255, 0, 0);
+    if (settings.flags & FLAG_DEBUG_LOG) {
+        if (!sent) {
+            saveFailedLog();
+        } else {
+            publishLog(settings);
+        }
     }
+    if (showLights) delay(1500);
     deepSleep(settings.reportMinutes);
 }
 

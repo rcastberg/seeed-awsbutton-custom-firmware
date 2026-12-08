@@ -3,6 +3,7 @@
 #pragma once
 #include <WiFi.h>
 
+#include "log.h"
 #include "mqtt.h"
 #include "settings.h"
 #include "version.h"
@@ -18,7 +19,27 @@ static String jsonEscape(const char *in) {
 
 static bool publishText(Mqtt &m, const String &topic, const String &payload, bool retained) {
     bool ok = mqttPublish(m, topic.c_str(), payload.c_str(), retained);
-    if (!ok) printf("publish not acknowledged: %s\r\n", topic.c_str());
+    if (!ok) logLine("publish not acknowledged: %s\r\n", topic.c_str());
+    return ok;
+}
+
+// Sends this wake's log (and that of an earlier failure) as retained messages. Needs Wi-Fi up.
+inline bool publishLog(const Settings &s) {
+    uint8_t mac[6];
+    WiFi.macAddress(mac);
+    char id[24];
+    snprintf(id, sizeof(id), "awsbutton_%02x%02x", mac[4], mac[5]);
+    String base = String("awsbutton/") + (id + 10);
+    IPAddress broker;
+    if (!WiFi.hostByName(s.mqttHost, broker)) return false;
+    Mqtt m;
+    bool ok = mqttConnect(m, (uint32_t)broker, (uint16_t)s.mqttPort, id, s.mqttUser, s.mqttPassword) == 0;
+    if (ok) {
+        ok = publishText(m, base + "/log", String("firmware ") + firmwareVersion + "\n" + logText, true);
+        String failed = failedLog();
+        if (failed.length() && publishText(m, base + "/log_failed", failed, true)) clearFailedLog();
+    }
+    mqttClose(m);
     return ok;
 }
 
@@ -36,24 +57,24 @@ inline bool sendReport(const Settings &s, const char *press, const char *wake, u
 
     IPAddress broker;
     if (!WiFi.hostByName(s.mqttHost, broker)) {
-        printf("cannot resolve %s\r\n", s.mqttHost);
+        logLine("cannot resolve %s\r\n", s.mqttHost);
         return false;
     }
     Mqtt m;
     int result = mqttConnect(m, (uint32_t)broker, (uint16_t)s.mqttPort, id, s.mqttUser, s.mqttPassword);
     if (result != 0) {
         // -2: no TCP connection (address or firewall). 4 or 5: login refused.
-        printf("MQTT connect to %s:%lu failed, state %d\r\n", s.mqttHost, (unsigned long)s.mqttPort, result);
+        logLine("MQTT connect to %s:%lu failed, state %d\r\n", s.mqttHost, (unsigned long)s.mqttPort, result);
         mqttClose(m);
         return false;
     }
-    printf("[%lu ms] broker connected\r\n", millis());
+    logLine("broker connected\r\n");
 
     // the press goes first, it is what someone is waiting for
     bool ok = true;
     if (press) {
         ok = publishText(m, actionTopic, press, false);
-        printf("[%lu ms] press %s\r\n", millis(), ok ? "confirmed" : "NOT confirmed");
+        logLine("press %s\r\n", ok ? "confirmed" : "NOT confirmed");
         if (ok && confirmed) confirmed();
     }
 
@@ -93,6 +114,6 @@ inline bool sendReport(const Settings &s, const char *press, const char *wake, u
     if (stateSent && !press && confirmed) confirmed();
     ok &= stateSent;
     mqttClose(m);
-    printf("[%lu ms] report done\r\n", millis());
+    logLine("report done\r\n");
     return ok;
 }

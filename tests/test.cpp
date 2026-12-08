@@ -57,6 +57,10 @@ static void mqtt(uint16_t port) {
     memset(big, 'x', sizeof(big));
     big[sizeof(big) - 1] = 0;
     assert(mqttPublish(m, "t/long", big, true));  // two-byte length
+    char log[3500];
+    memset(log, 'y', sizeof(log));
+    log[sizeof(log) - 1] = 0;
+    assert(mqttPublish(m, "t/log", log, true));
     mqttClose(m);
     assert(mqttConnect(m, local, 1, "test", "", "") == MQTT_NO_CONNECTION);
     puts("mqtt ok");

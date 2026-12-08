@@ -4,6 +4,7 @@
 #include <wifi_conf.h>
 #include <wifi_drv.h>
 
+#include "log.h"
 #include "settings.h"
 
 // Its own sector: remembering a channel must never put the settings at risk.
@@ -57,23 +58,23 @@ inline bool joinWifi(Settings &s, bool fixedAddress) {
         if (!parseAddress(s.dns, dns)) dns = gateway;
         WiFi.config(ip, dns, gateway, mask);
     }
-    uint32_t channel = s.optimizeChannel ? rememberedChannel(s.ssid) : 0;
-    printf("[%lu ms] radio ready\r\n", millis());
+    uint32_t channel = (s.flags & FLAG_OPTIMIZE_CHANNEL) ? rememberedChannel(s.ssid) : 0;
+    logLine("radio ready\r\n");
 
     for (int attempt = channel ? 0 : 1; attempt <= 2; attempt++) {
         if (attempt == 0) {
             uint8_t list = (uint8_t)channel;
             uint8_t config = PSCAN_ENABLE | PSCAN_FAST_SURVEY;
             wifi_set_pscan_chan(&list, &config, 1);
-            printf("joining '%s' on channel %lu\r\n", s.ssid, (unsigned long)channel);
+            logLine("joining '%s' on channel %lu\r\n", s.ssid, (unsigned long)channel);
         } else {
-            printf("joining '%s', full scan, attempt %d\r\n", s.ssid, attempt);
+            logLine("joining '%s', full scan, attempt %d\r\n", s.ssid, attempt);
         }
         int status = s.password[0] ? WiFi.begin(s.ssid, (const char *)s.password) : WiFi.begin(s.ssid);
         if (status == WL_CONNECTED) {
-            printf("[%lu ms] joined, %lu ms after starting\r\n", millis(), millis() - start);
+            logLine("joined, %lu ms after starting\r\n", millis() - start);
             int now = 0;
-            if (s.optimizeChannel && wifi_get_channel(&now) == 0 && now > 0 && (uint32_t)now != channel) {
+            if ((s.flags & FLAG_OPTIMIZE_CHANNEL) && wifi_get_channel(&now) == 0 && now > 0 && (uint32_t)now != channel) {
                 rememberChannel(s.ssid, now);
             }
             return true;

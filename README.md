@@ -18,6 +18,7 @@ Unofficial: not connected to Seeed Studio or AWS. It can leave your button unusa
 - **Optimize channel choice** (try the last Wi-Fi channel first) and an optional fixed IP address
 - Firmware update from a file or from the latest GitHub release
 - Factory reset by holding the button
+- Optional debug log over MQTT
 
 **Not yet tested on hardware:** the channel option, fixed address, acknowledged publish and both ways of updating.
 Not done: battery voltage calibration, sleep current measurement.
@@ -47,6 +48,16 @@ On first boot, join the open `AWSButton-xxxx` network. Later the settings page a
 
 A fixed address applies to reports only: the settings page always uses DHCP, so a mistyped address cannot lock
 you out.
+
+## Debug log
+
+Tick **Send debug log over MQTT** on the settings page. The button then publishes its own messages, retained, to
+`awsbutton/<id>/log` after each report, after a failed update check or update, and when the settings page closes.
+`<id>` is the end of the MAC address, as in the setup network's name. A report that fails keeps its log in flash and
+sends it to `awsbutton/<id>/log_failed` next time; the settings page shows it too.
+
+The log holds network names and addresses, never passwords. Bootloader and driver messages are not included, and a
+crash or hang loses the log: those need the serial cable. Turn it off when not needed, it costs battery.
 
 ## Updating
 

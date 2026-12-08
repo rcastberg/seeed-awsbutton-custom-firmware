@@ -5,10 +5,12 @@
 #include <WiFi.h>
 #include <wifi_drv.h>
 
+#include "log.h"
 #include "github.h"
 #include "hw.h"
 #include "net.h"
 #include "ota.h"
+#include "report.h"
 #include "settings.h"
 #include "version.h"
 #include "wifi_join.h"
@@ -154,7 +156,8 @@ static void sendSettingsFile(WiFiClient &client, const Settings &s, bool passwor
     file += "device_name: " + quoted(s.deviceName) + "\n";
     file += "report_minutes: " + String((unsigned long)s.reportMinutes) + "\n";
     if (passwords) file += "button_password: " + quoted(s.adminPassword) + "\n";
-    file += String("optimize_channel: ") + (s.optimizeChannel ? "true" : "false") + "\n";
+    file += String("optimize_channel: ") + ((s.flags & FLAG_OPTIMIZE_CHANNEL) ? "true" : "false") + "\n";
+    file += String("debug_log: ") + ((s.flags & FLAG_DEBUG_LOG) ? "true" : "false") + "\n";
     file += "fixed_ip: " + quoted(s.fixedIp) + "\n";
     file += "netmask: " + quoted(s.netmask) + "\n";
     file += "gateway: " + quoted(s.gateway) + "\n";
@@ -176,7 +179,7 @@ static const char LOAD_FILE_HTML[] =
     "</details><p id=loaded></p>"
     "<script>function fill(text){var map={wifi_ssid:['ssid'],wifi_password:['pass'],mqtt_host:['mhost'],"
     "mqtt_port:['mport'],mqtt_user:['muser'],mqtt_password:['mpass'],device_name:['name'],report_minutes:['mins'],"
-    "button_password:['admin','admin2'],optimize_channel:['optch'],fixed_ip:['ip'],netmask:['mask'],"
+    "button_password:['admin','admin2'],optimize_channel:['optch'],debug_log:['debug'],fixed_ip:['ip'],netmask:['mask'],"
     "gateway:['gw'],dns:['dns']},n=0;text.split('\\n').forEach(function(line){"
     "var m=line.trim().match(/^([a-z_]+):\\s*(.*)$/);if(!m||!map[m[1]])return;var v=m[2];"
     "if(v.charAt(0)=='\"'){try{v=JSON.parse(v)}catch(e){return}}"
@@ -209,7 +212,7 @@ static String formPage(const Settings &s, const char *message) {
     c += F("'><label>Report every (minutes)</label><input name=mins type=number min=1 max=1440 value=");
     c += String((unsigned long)s.reportMinutes);
     c += F("><h3>Network</h3><label><input type=checkbox name=optch value=yes style='display:inline;width:auto'");
-    if (s.optimizeChannel) c += F(" checked");
+    if (s.flags & FLAG_OPTIMIZE_CHANNEL) c += F(" checked");
     c += F("> Optimize channel choice</label><small>Fixed address: leave empty to use DHCP. This page always uses DHCP.</small>");
     const char *fields[][3] = {{"ip", "IP address", s.fixedIp},
                                {"mask", "Netmask", s.netmask},
@@ -219,6 +222,9 @@ static String formPage(const Settings &s, const char *message) {
         c += String("<label>") + fields[i][1] + "</label><input name=" + fields[i][0] +
              " maxlength=15 inputmode=decimal autocomplete=off value='" + htmlEscape(fields[i][2]) + "'>";
     }
+    c += F("<h3>Debugging</h3><label><input type=checkbox name=debug value=yes style='display:inline;width:auto'");
+    if (s.flags & FLAG_DEBUG_LOG) c += F(" checked");
+    c += F("> Send debug log over MQTT</label>");
     c += F("<h3>Button password</h3><small>Protects this page and the setup network. 8 to 63 characters.</small>");
     String adminAttr = s.adminPassword[0] ? " placeholder='unchanged if left empty'" : " required";
     c += "<input name=admin class=s autocomplete=off autocapitalize=none autocorrect=off spellcheck=false minlength=8 maxlength=63" + adminAttr + ">";
@@ -252,6 +258,11 @@ static String formPage(const Settings &s, const char *message) {
            "<input type=submit value='Factory reset'></form><small>");
     c += statusText;
     c += F("</small>");
+    String failed = failedLog();
+    if (failed.length()) {
+        c += "<details><summary>Log of the last failed report</summary><pre style='white-space:pre-wrap'>" +
+             htmlEscape(failed.c_str()) + "</pre></details>";
+    }
     return c;
 }
 
@@ -357,7 +368,7 @@ static bool handleUpload(WiFiClient &client, int sock, const String &head) {
     if (!error) error = updater.finish(NULL, force);
     rgb(0, 0, 0);
     if (error) {
-        printf("update refused: %s\r\n", error);
+        logLine("update refused: %s\r\n", error);
         // let the browser finish sending, or it never sees the answer
         while (netRead(sock, chunk, sizeof(chunk), 500) > 0) {
         }
@@ -392,9 +403,10 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
 
     String head, body;
     bool saved = false;
+    bool updateFailed = false;
     if (readRequest(sock, head, body)) {
         // request line and host only: never headers or form data, they carry passwords
-        printf("web request: %s | %s\r\n", head.substring(0, head.indexOf('\r')).c_str(),
+        logLine("web request: %s | %s\r\n", head.substring(0, head.indexOf('\r')).c_str(),
                headerValue(head, "host").c_str());
         if (lanMode && !sameSite(head, ip)) {
             client.print("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
@@ -403,10 +415,13 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
                          "Connection: close\r\nContent-Length: 0\r\n\r\n");
         } else if (head.startsWith("POST /update") && s.adminPassword[0] && sameSite(head, ip)) {
             saved = handleUpload(client, sock, head);
+            updateFailed = !saved;
             lastActivity = millis();
         } else if (head.startsWith("POST /check ") && lanMode) {
             String tag;
             const char *error = latestRelease(tag);
+            logLine("update check: %s", error ? error : tag.c_str());
+            updateFailed = error != NULL;
             lastActivity = millis();
             sendPage(client, error ? formPage(s, error) : updatePage(tag));
         } else if (head.startsWith("POST /install ") && lanMode) {
@@ -414,7 +429,8 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
             rgb(0, 0, 0);
             lastActivity = millis();
             if (error) {
-                printf("update refused: %s\r\n", error);
+                logLine("update refused: %s\r\n", error);
+                updateFailed = true;
                 sendPage(client, formPage(s, error));
             } else {
                 sendPage(client, "<p>Installed " + htmlEscape(updater.newVersion.c_str()) + ". The button restarts now.</p>");
@@ -428,7 +444,7 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
             saved = true;
         } else if (head.startsWith("POST /reset ") && formField(body, "sure") == "yes") {
             settingsErase();
-            printf("settings erased from the web page\r\n");
+            logLine("settings erased from the web page\r\n");
             sendPage(client, "<p>All settings erased. The button restarts as an open setup network.</p>");
             saved = true;
         } else if (head.startsWith("POST /save ")) {
@@ -492,7 +508,8 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
                     strncpy(next.password, pass.c_str(), sizeof(next.password) - 1);
                 }
                 next.reportMinutes = mins;
-                next.optimizeChannel = formField(body, "optch") == "yes" ? 1 : 0;
+                next.flags = (formField(body, "optch") == "yes" ? FLAG_OPTIMIZE_CHANNEL : 0) |
+                             (formField(body, "debug") == "yes" ? FLAG_DEBUG_LOG : 0);
                 copyField(next.fixedIp, sizeof(next.fixedIp), fixedIp);
                 copyField(next.netmask, sizeof(next.netmask), netmask);
                 copyField(next.gateway, sizeof(next.gateway), gateway);
@@ -524,6 +541,7 @@ static bool handleWeb(Settings &s, const IPAddress &ip, unsigned long &lastActiv
     }
     delay(50);
     client.stop();
+    if (updateFailed && lanMode && (s.flags & FLAG_DEBUG_LOG)) publishLog(s);
     return saved;
 }
 
@@ -549,12 +567,14 @@ static void servePages(Settings &s, const IPAddress &ip) {
         int ready = netWait(webSocket, dnsSocket, 50);
         if (ready & 2) handleDns(ip);
         if ((ready & 1) && handleWeb(s, ip, lastActivity)) {
-            printf("restarting\r\n");
+            logLine("restarting\r\n");
+            if (lanMode && (s.flags & FLAG_DEBUG_LOG)) publishLog(s);
             delay(1500);
             sys_reset();
         }
     }
-    printf("settings page idle, giving up\r\n");
+    logLine("settings page idle, giving up\r\n");
+    if (lanMode && (s.flags & FLAG_DEBUG_LOG)) publishLog(s);
     digitalWrite(PIN_BLUE_LED, LOW);
 }
 
@@ -565,8 +585,8 @@ inline void runLanPage(Settings &s) {
     IPAddress ip = WiFi.localIP();
     webSocket = netListen(80);
     dnsSocket = -1;
-    if (webSocket < 0) printf("web server did not start\r\n");
-    printf("SETTINGS PAGE on the LAN: http://%d.%d.%d.%d/ (button password), 5 min\r\n", ip[0], ip[1], ip[2],
+    if (webSocket < 0) logLine("web server did not start\r\n");
+    logLine("SETTINGS PAGE on the LAN: http://%d.%d.%d.%d/ (button password), 5 min\r\n", ip[0], ip[1], ip[2],
            ip[3]);
     servePages(s, ip);
 }
@@ -574,7 +594,7 @@ inline void runLanPage(Settings &s) {
 // The setup access point. Runs until a restart or the idle timeout.
 // open: no password chosen yet; otherwise the button password protects the network.
 inline void runPortal(Settings &s, bool open) {
-    printf("SETUP PORTAL starting\r\n");
+    logLine("SETUP PORTAL starting\r\n");
     rgb(0, 0, 0);
 
     lanMode = false;
@@ -595,7 +615,7 @@ inline void runPortal(Settings &s, bool open) {
     int status = open ? WiFi.apbegin(apName, channel, (uint8_t)0)
                       : WiFi.apbegin(apName, apPassword, channel, (uint8_t)0);
     if (status != WL_CONNECTED) {
-        printf("could not start the access point\r\n");
+        logLine("could not start the access point\r\n");
         rgb(255, 0, 0);
         delay(3000);
         return;
@@ -603,12 +623,12 @@ inline void runPortal(Settings &s, bool open) {
     delay(1000);
     IPAddress ip = WiFi.localIP();
     webSocket = netListen(80);
-    if (webSocket < 0) printf("web server did not start\r\n");
+    if (webSocket < 0) logLine("web server did not start\r\n");
     dns_server_deinit();
     dnsSocket = netBindUdp(53);
-    if (dnsSocket < 0) printf("DNS did not start: open the address by hand\r\n");
-    printf("Join Wi-Fi '%s' (%s), then open http://%d.%d.%d.%d/\r\n", apName,
+    if (dnsSocket < 0) logLine("DNS did not start: open the address by hand\r\n");
+    logLine("Join Wi-Fi '%s' (%s), then open http://%d.%d.%d.%d/\r\n", apName,
            open ? "open, no password" : "button password", ip[0], ip[1], ip[2], ip[3]);
-    printf("Button MAC address: %s\r\n", macString().c_str());
+    logLine("Button MAC address: %s\r\n", macString().c_str());
     servePages(s, ip);
 }

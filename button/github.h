@@ -6,6 +6,7 @@ extern "C" {
 #include <ard_ssl.h>
 }
 
+#include "log.h"
 #include "net.h"
 #include "ota.h"
 #include "roots.h"
@@ -57,14 +58,14 @@ static bool httpsGet(const String &url, HttpsReply &reply) {
 
     IPAddress address;
     if (!WiFi.hostByName(host, address)) {
-        printf("cannot resolve %s\r\n", host);
+        logLine("cannot resolve %s\r\n", host);
         return false;
     }
     tls.socket = -1;
     tlsFill = tlsAt = 0;
     // the library only checks the certificate (and the host name) when given roots
     if (start_ssl_client(&tls, (uint32_t)address, 443, (unsigned char *)UPDATE_ROOTS, NULL, NULL, NULL, NULL, host) < 0) {
-        printf("TLS connection to %s failed\r\n", host);
+        logLine("TLS connection to %s failed\r\n", host);
         return false;
     }
     netSetTimeout(tls.socket, HTTPS_WAIT_MS);
@@ -111,7 +112,7 @@ static bool httpsDownload(String url, HttpsReply &reply) {
         if (reply.status == 200) return true;
         httpsClose();
         if (reply.status < 300 || reply.status > 399) {
-            printf("download: HTTP %d\r\n", reply.status);
+            logLine("download: HTTP %d\r\n", reply.status);
             return false;
         }
         url = reply.location;

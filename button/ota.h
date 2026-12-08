@@ -12,6 +12,7 @@ extern "C" {
 #include <device_lock.h>
 }
 
+#include "log.h"
 #include "fwinfo.h"
 #include "hw.h"
 #include "version.h"
@@ -78,7 +79,7 @@ public:
         scan.begin();
         mbedtls_sha256_init(&sha);
         mbedtls_sha256_starts(&sha, 0);
-        printf("update: %lu bytes into slot at 0x%lX\r\n", (unsigned long)size, (unsigned long)target);
+        logLine("update: %lu bytes into slot at 0x%lX\r\n", (unsigned long)size, (unsigned long)target);
         rgb(128, 0, 255);
         return NULL;
     }
@@ -139,7 +140,7 @@ public:
             const uint8_t zeros[sizeof(header)] = {0};
             flashWrite(SLOT2, zeros, sizeof(zeros));
         }
-        printf("update: installed %s\r\n", scan.version);
+        logLine("update: installed %s\r\n", scan.version);
         return NULL;
     }
 

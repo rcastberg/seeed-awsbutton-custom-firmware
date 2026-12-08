@@ -15,7 +15,7 @@ struct Mqtt {
     uint16_t lastId;
 };
 
-static uint8_t mqttPacket[1200];
+static uint8_t mqttPacket[4096];
 
 static inline int mqttPutString(uint8_t *to, const char *text) {
     int length = (int)strlen(text);

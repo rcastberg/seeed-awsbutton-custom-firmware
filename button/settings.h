@@ -13,6 +13,9 @@ const uint32_t MAX_REPORT_MINUTES = 1440;
 const uint32_t DEFAULT_MQTT_PORT = 1883;
 const char DEFAULT_DEVICE_NAME[] = "AWS Button";
 
+const uint32_t FLAG_OPTIMIZE_CHANNEL = 1;  // try the channel of the last connection first
+const uint32_t FLAG_DEBUG_LOG = 2;         // send the log over MQTT
+
 struct Settings {
     uint32_t magic;
     char ssid[33];
@@ -24,7 +27,7 @@ struct Settings {
     char mqttPassword[65];
     char deviceName[33];
     char adminPassword[64];  // chosen at first setup: settings page and setup network
-    uint32_t optimizeChannel;  // 1: try the channel of the last connection first
+    uint32_t flags;            // FLAG_*
     char fixedIp[16];          // empty: DHCP
     char netmask[16];
     char gateway[16];
@@ -67,7 +70,7 @@ inline void settingsDefaults(Settings &s) {
     s.magic = SETTINGS_MAGIC;
     s.reportMinutes = DEFAULT_REPORT_MINUTES;
     s.mqttPort = DEFAULT_MQTT_PORT;
-    s.optimizeChannel = 1;
+    s.flags = FLAG_OPTIMIZE_CHANNEL;
     strncpy(s.deviceName, DEFAULT_DEVICE_NAME, sizeof(s.deviceName) - 1);
 }
 
