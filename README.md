@@ -21,11 +21,12 @@ Unofficial: not connected to Seeed Studio or AWS. It can leave your button unusa
 - Factory reset by holding the button
 - Optional debug log over MQTT
 
-**Tried on hardware** (`v0.9.0-beta.2`): serial flash keeping the settings, deep sleep and both wake sources,
+**Tried on hardware** (`v0.9.0-beta.2` and `beta.3`): serial flash keeping the settings, deep sleep and both wake sources,
 acknowledged publish, debug log, update from a GitHub release and from a file, and automatic rollback. With the
-channel option, joining Wi-Fi took 2 s instead of 6 s.
+channel option, joining Wi-Fi took 2 s instead of 6 s. Battery readings agree with a multimeter within
+about 1 to 3 %, and a 4 hour timer interval woke the button on time, repeatedly.
 
-**Not yet tested:** fixed address, `flash.sh restore`, timer intervals over 60 minutes. Sleep current has not been
+**Not yet tested:** fixed address, `flash.sh restore`, the update page's progress spinner. Sleep current has not been
 measured.
 
 ## Using the button
